@@ -1,0 +1,12 @@
+{
+  "name": "higgsfield-studio",
+  "displayName": "Higgsfield Studio",
+  "version": "1.0.0",
+  "description": "Higgsfield.ai-inspired dark cinema studio workbench for Antigravity — dynamic model catalog sync, visual parameter controls, cost quoting, benefit toggles, gallery reuse, and one-click official workbench launchers.",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "打开 Higgsfield Studio 独立工作台",
+    "打开 Higgsfield Studio 并同步我账号的最新模型和积分余额",
+    "打开 Higgsfield Studio 切换到视频导演模式"
+  ]
+}

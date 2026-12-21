@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.data/
+state.json
+*.tmp-*
+release-dist/
+*.zip
+.DS_Store
+Thumbs.db
