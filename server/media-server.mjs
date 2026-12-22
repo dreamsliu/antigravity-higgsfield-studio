@@ -136,14 +136,105 @@ async function evictCacheIfNeeded(cacheDir, maxBytes = MAX_CACHE_BYTES) {
 export async function startMediaServer({ store, dataDir }) {
   const token = crypto.randomBytes(24).toString('hex');
   const cacheDir = path.join(dataDir, 'media_cache');
+  const posterDir = path.join(dataDir, 'poster_cache');
   await fs.mkdir(cacheDir, { recursive: true });
+  await fs.mkdir(posterDir, { recursive: true });
 
   const curlBin = process.platform === 'win32' ? 'curl.exe' : 'curl';
+  const ffmpegBin = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
   const metaCache = new Map();
   const probeChunkCache = new Map();
   const probeInFlight = new Map();
+  const posterInFlight = new Map();
   const downloads = new Map();
   const withRemoteSlot = createSemaphore(MAX_REMOTE_CONCURRENCY);
+  const withPosterSlot = createSemaphore(2);
+
+  async function ensurePoster(item, ext) {
+    if (!item || item.type !== 'video') return null;
+    const posterPath = path.join(posterDir, `${safeId(item.id)}.jpg`);
+    if (fsSync.existsSync(posterPath)) return posterPath;
+
+    const inflight = posterInFlight.get(item.id);
+    if (inflight) return inflight;
+
+    const task = withPosterSlot(async () => {
+      if (fsSync.existsSync(posterPath)) return posterPath;
+      const cachedPath = path.join(cacheDir, `${safeId(item.id)}${ext}`);
+      let inputSrc = '';
+      let isRemote = false;
+      if (item.localPath && fsSync.existsSync(item.localPath)) {
+        inputSrc = item.localPath;
+      } else if (fsSync.existsSync(cachedPath)) {
+        inputSrc = cachedPath;
+      } else if (item.previewUrl && /^https?:\/\//i.test(item.previewUrl)) {
+        inputSrc = item.previewUrl;
+        isRemote = true;
+      }
+      if (!inputSrc) return null;
+
+      const tmpPath = `${posterPath}.tmp-${process.pid}-${Date.now()}.jpg`;
+      const env = { ...process.env };
+      if (isRemote && !isLoopbackUrl(inputSrc)) {
+        const proxyUrl = await detectSystemProxy();
+        if (proxyUrl) {
+          env.HTTP_PROXY = proxyUrl;
+          env.HTTPS_PROXY = proxyUrl;
+          env.http_proxy = proxyUrl;
+          env.https_proxy = proxyUrl;
+        }
+      }
+
+      const args = [
+        '-y',
+        '-hide_banner',
+        '-loglevel', 'error',
+        '-ss', '0',
+        '-i', inputSrc,
+        '-frames:v', '1',
+        '-vf', "scale='min(640,iw)':-2",
+        '-q:v', '4',
+        tmpPath,
+      ];
+
+      const exitCode = await new Promise((resolve) => {
+        const child = spawn(ffmpegBin, args, {
+          stdio: ['ignore', 'ignore', 'ignore'],
+          windowsHide: true,
+          env,
+        });
+        const timer = setTimeout(() => {
+          try { child.kill('SIGTERM'); } catch {}
+          resolve(-1);
+        }, 15_000);
+        timer.unref?.();
+        child.on('error', () => { clearTimeout(timer); resolve(-1); });
+        child.on('close', (code) => { clearTimeout(timer); resolve(code ?? -1); });
+      });
+
+      if (exitCode === 0) {
+        try {
+          const st = await fs.stat(tmpPath);
+          if (st.size > 0) {
+            try {
+              await fs.rename(tmpPath, posterPath);
+            } catch {
+              await fs.copyFile(tmpPath, posterPath);
+              await fs.rm(tmpPath, { force: true }).catch(() => {});
+            }
+            return posterPath;
+          }
+        } catch {}
+      }
+      await fs.rm(tmpPath, { force: true }).catch(() => {});
+      return null;
+    }).finally(() => {
+      posterInFlight.delete(item.id);
+    });
+
+    posterInFlight.set(item.id, task);
+    return task;
+  }
 
   async function probeRemoteMeta(url) {
     const cached = metaCache.get(url);
@@ -577,6 +668,28 @@ export async function startMediaServer({ store, dataDir }) {
 
       const { ext, contentType: inferredMime } = inferExtAndMime(item.previewUrl, item.type, item.localPath);
 
+      // 0. Static disk-cached JPEG poster thumbnail (instant 0ms, zero video decoder spinners)
+      if (reqUrl.pathname === '/poster') {
+        const posterPath = await ensurePoster(item, ext);
+        if (!posterPath) {
+          res.statusCode = 404;
+          res.end('no poster');
+          return;
+        }
+        const st = await fs.stat(posterPath);
+        setCorsHeaders(res);
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'image/jpeg');
+        res.setHeader('Cache-Control', 'private, max-age=86400');
+        res.setHeader('Content-Length', String(st.size));
+        if (req.method === 'HEAD') { res.end(); return; }
+        const stream = fsSync.createReadStream(posterPath);
+        stream.on('error', () => { if (!res.headersSent) res.statusCode = 500; res.end(); });
+        res.on('close', () => { if (!res.writableEnded) stream.destroy(); });
+        stream.pipe(res);
+        return;
+      }
+
       // 1. User's permanently saved local file (instant 0ms disk stream)
       if (item.localPath && fsSync.existsSync(item.localPath)) {
         await serveDiskFile(item.localPath, inferredMime, req, res);
@@ -676,6 +789,21 @@ export async function startMediaServer({ store, dataDir }) {
   const addr = server.address();
   const baseUrl = `http://127.0.0.1:${addr.port}`;
   server.unref();
+
+  // Background pre-warm posters for all video items already on local disk / media_cache
+  (async () => {
+    const st = await store.load();
+    const gallery = Array.isArray(st?.gallery) ? st.gallery : [];
+    for (const item of gallery) {
+      if (!item || item.type !== 'video') continue;
+      const { ext } = inferExtAndMime(item.previewUrl, item.type, item.localPath);
+      const cachedPath = path.join(cacheDir, `${safeId(item.id)}${ext}`);
+      const hasLocal = (item.localPath && fsSync.existsSync(item.localPath)) || fsSync.existsSync(cachedPath);
+      if (hasLocal) {
+        await ensurePoster(item, ext).catch(() => {});
+      }
+    }
+  })().catch(() => {});
 
   return {
     baseUrl,

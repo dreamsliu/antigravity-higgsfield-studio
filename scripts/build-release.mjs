@@ -40,6 +40,7 @@ await fs.copyFile(path.join(ROOT, 'assets', 'logo.png'), path.join(STAGE_DIR, 'a
 await fs.copyFile(path.join(ROOT, 'rules', 'AGENTS.md'), path.join(STAGE_DIR, 'rules', 'AGENTS.md'));
 await fs.copyFile(path.join(ROOT, 'plugin.json'), path.join(STAGE_DIR, 'plugin.json'));
 await fs.copyFile(path.join(ROOT, 'README.md'), path.join(STAGE_DIR, 'README.md'));
+await fs.copyFile(path.join(ROOT, 'README.zh-CN.md'), path.join(STAGE_DIR, 'README.zh-CN.md'));
 await fs.copyFile(path.join(ROOT, 'LICENSE'), path.join(STAGE_DIR, 'LICENSE'));
 
 const releaseMcpConfig = {

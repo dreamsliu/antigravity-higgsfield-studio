@@ -2,7 +2,7 @@
   "name": "higgsfield-studio",
   "displayName": "Higgsfield Studio",
   "version": "1.0.0",
-  "description": "Higgsfield.ai-inspired dark cinema studio workbench for Antigravity — dynamic model catalog sync, visual parameter controls, cost quoting, benefit toggles, gallery reuse, and one-click official workbench launchers.",
+  "description": "Adaptive-theme visual MCP App workbench for Higgsfield in Antigravity — dynamic model catalog sync, instant cost quoting, benefit guards, local media proxy, bilingual EN/ZH UI, and official workbench launchers.",
   "logo": "assets/logo.png",
   "suggestedPrompts": [
     "打开 Higgsfield Studio 独立工作台",

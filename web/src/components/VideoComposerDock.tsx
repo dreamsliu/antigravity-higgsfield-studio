@@ -284,6 +284,7 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
   const needsSourceVideo = isEditMode || isExtendMode;
   const hasSourceVideo = draft.medias.some((m) => m.role.includes('video'));
   const canSubmit = hasContent && (!needsSourceVideo || hasSourceVideo);
+  const buttonDisabled = (needsSourceVideo && !hasSourceVideo) || submitting;
   const aspectBox = getAspectBoxSize(draft.aspectRatio || '16:9');
   const numericCost = quoteEntry?.numericCost;
   const rawCostText = quoteEntry?.costText ? quoteEntry.costText.replace(/\s*积分$/, '') : '';
@@ -935,8 +936,14 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
             <button
               type="button"
               className="hf-generate-cta"
-              disabled={!canSubmit || submitting}
-              onClick={onGenerate}
+              disabled={buttonDisabled}
+              onClick={() => {
+                if (buttonDisabled) return;
+                if (!hasContent) {
+                  textareaRef.current?.focus();
+                }
+                onGenerate();
+              }}
               onContextMenu={(e) => {
                 e.preventDefault();
                 onEstimate(true);

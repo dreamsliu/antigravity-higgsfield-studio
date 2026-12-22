@@ -166,6 +166,22 @@ export function parseNumericCredit(rawText) {
     }
   } catch {}
 
+  // Extract authoritative Cost preflight quote BEFORE checking generic words like "balance"
+  // (official quotes routinely append "Workspace balance: 100.00 credits.").
+  const preflightMatch = text.match(/cost\s+preflight[^:\n]*:\s*([0-9]+(?:\.[0-9]+)?)\s*credits?/i);
+  if (preflightMatch) {
+    const val = Number(preflightMatch[1]);
+    if (Number.isFinite(val)) {
+      return {
+        numericCost: val,
+        unquotable: false,
+        costText: `${formatCredit(val)} 积分`,
+        reason: '',
+        quoteRef,
+      };
+    }
+  }
+
   // Reject obvious error / refusal / unquotable responses BEFORE any numeric or free matching
   if (/cannot be quoted without|duration|source video|driving video|upload.*video/i.test(text) && !/(?:exact|credits?\s*\(|total_credits|credit_cost)/i.test(text)) {
     return {
@@ -176,7 +192,16 @@ export function parseNumericCredit(rawText) {
       quoteRef: '',
     };
   }
-  if (/\b(error|failed|denied|invalid|unavailable|not available|shortfall|insufficient|unauthorized|forbidden|http\s*[45]\d\d|cannot be quoted|cannot be estimated|you have\b.*\bcredits?|credits?\s+remaining|\bbalance\b)\b/i.test(text)) {
+  if (/\b(error|failed|denied|invalid|unavailable|not available|shortfall|insufficient|unauthorized|forbidden|http\s*[45]\d\d|cannot be quoted|cannot be estimated|you have\b.*\bcredits?|credits?\s+remaining)\b/i.test(text)) {
+    return {
+      numericCost: null,
+      unquotable: true,
+      costText: '按实际计费',
+      reason: text.trim().slice(0, 220),
+      quoteRef: '',
+    };
+  }
+  if (/^\s*(?:workspace\s+)?balance\b/i.test(text)) {
     return {
       numericCost: null,
       unquotable: true,

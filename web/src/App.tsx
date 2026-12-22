@@ -490,27 +490,45 @@ export const App: React.FC = () => {
     [activeDraftTab, currentDraft, priceKey, requestPayload, selectedModel, showToast, state?.quoteCache],
   );
 
+  const runEstimateRef = useRef(runEstimate);
+  runEstimateRef.current = runEstimate;
+  const hasState = Boolean(state);
+  const hasCachedQuote = Boolean(priceKey && state?.quoteCache?.[priceKey]);
+  const hasUnquotable = Boolean(priceKey && unquotableMap[priceKey]);
+
   // Automatic debounced silent cost estimation whenever model/params/ratio/count change
+  // (independent of prompt typing so quotes appear immediately after picking model & params)
   useEffect(() => {
-    if (connecting || !state || !selectedModel || !currentDraft) return;
+    if (connecting || !hasState) return;
     if (effectiveUiTab === 'workbenches' || activeDraftTab === 'threeD') return;
     if (effectiveUiTab === 'video' && videoSubTab === 'effects') return;
     if (requiresVideoForPricing) return;
-    if (state.quoteCache?.[priceKey] || unquotableMap[priceKey]) return;
+    if (!priceKey || hasCachedQuote || hasUnquotable) return;
     if (quoteTimerRef.current) window.clearTimeout(quoteTimerRef.current);
     quoteTimerRef.current = window.setTimeout(() => {
-      runEstimate(false, 'low');
-    }, 950);
+      runEstimateRef.current(false, 'low');
+    }, 180);
     return () => {
       if (quoteTimerRef.current) window.clearTimeout(quoteTimerRef.current);
     };
-  }, [connecting, state, selectedModel, currentDraft, effectiveUiTab, activeDraftTab, videoSubTab, requiresVideoForPricing, unquotableMap, priceKey, runEstimate]);
+  }, [connecting, hasState, effectiveUiTab, activeDraftTab, videoSubTab, requiresVideoForPricing, priceKey, hasCachedQuote, hasUnquotable]);
 
   // Direct generation submission (works identically in global & side-pane!)
   const handleDirectGenerate = useCallback(
     async (overrideParams?: Record<string, unknown>, batchCount?: number, customLabel?: string) => {
       if (!selectedModel || !currentDraft || submitting) return;
       const paramsToSend = overrideParams || requestPayload;
+      if (
+        !overrideParams &&
+        (activeDraftTab === 'image' || activeDraftTab === 'video' || activeDraftTab === 'threeD')
+      ) {
+        const hasPrompt = Boolean(String(paramsToSend.prompt || '').trim());
+        const hasMedias = Array.isArray(paramsToSend.medias) && paramsToSend.medias.length > 0;
+        if (!hasPrompt && !hasMedias) {
+          showToast('info', '请先输入提示词或添加参考素材后再生成');
+          return;
+        }
+      }
       const count = batchCount || (activeDraftTab === 'audio' ? Number(currentDraft.params.batch_size ?? currentDraft.count ?? 1) : 1);
       const label = customLabel || `生成 ${selectedModel.name}`;
       setSubmitting(true);
@@ -588,9 +606,7 @@ export const App: React.FC = () => {
       } | undefined;
       if (sc?.state) hydrateState(sc.state, true);
       if (sc && sc.ok === false) {
-        if (sc.needsAuth) {
-          setNeedsAuthBanner(true);
-        }
+        if (sc.needsAuth) setNeedsAuthBanner(true);
         const msg = sc.message ? translateText(sc.message, lang) : tr('同步失败，请稍后重试。', 'Sync failed. Please retry.');
         showToast(sc.needsAuth ? 'warning' : 'error', msg);
         return;
@@ -613,7 +629,6 @@ export const App: React.FC = () => {
     }
   }, [hydrateState, lang, showToast, syncing, tr]);
 
-  // First-time open auto-sync (only once when account has never synced before)
   useEffect(() => {
     if (connecting || !state || autoSyncedRef.current) return;
     if (state.account.syncedAt === null) {
@@ -1132,7 +1147,7 @@ export const App: React.FC = () => {
             className="icon-btn square"
             disabled={syncing}
             onClick={() => handleSyncAccountDirect(true)}
-            title={tr('同步账号余额、最新模型库、音色与历史作品', 'Sync account balance, models, voices & history')}
+            title={tr('同步账号余额、最新模型库、音色与历史作品', 'Sync balance, models, voices & cloud history')}
           >
             <RefreshCw size={14} className={syncing ? 'spin' : ''} />
           </button>

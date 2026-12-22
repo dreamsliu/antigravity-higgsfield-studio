@@ -589,6 +589,50 @@ select {
   height: 100%;
 }
 
+.video-poster-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  cursor: zoom-in;
+}
+
+.video-poster-scrim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 56px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.58), transparent);
+  pointer-events: none;
+}
+
+.video-inline-play-btn {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 2;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(9, 9, 11, 0.72);
+  backdrop-filter: blur(8px);
+  color: #fafafa;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0 0 0 2px;
+  transition: background 0.14s, color 0.14s, transform 0.12s;
+}
+
+.video-inline-play-btn:hover {
+  background: #d1fe17;
+  border-color: #d1fe17;
+  color: #09090b;
+  transform: scale(1.06);
+}
+
 .video-expand-hitbox {
   position: absolute;
   top: 0;
@@ -2113,7 +2157,7 @@ select {
   border-color: rgba(9, 9, 11, 0.08);
 }
 
-/* Official Acid-Lime 3D Generate Button */
+/* Official Acid-Lime 3D Generate Button (sampled 1:1 from Higgsfield web) */
 .hf-generate-cta {
   min-width: 118px;
   max-width: 176px;
@@ -2121,7 +2165,9 @@ select {
   padding: 0 18px;
   border: none;
   border-radius: 16px;
-  background: #d1fe17;
+  background:
+    radial-gradient(92% 88% at 50% 96%, #ffff17 0%, rgba(247, 255, 23, 0.72) 48%, rgba(214, 255, 23, 0) 100%),
+    linear-gradient(180deg, #d7ff17 0%, #e5ff17 50%, #f8ff17 100%);
   color: #09090b;
   display: flex;
   flex-direction: column;
@@ -2129,8 +2175,11 @@ select {
   justify-content: center;
   gap: 3px;
   cursor: pointer;
-  box-shadow: 0 3px 0 #9ec20d, inset 0 1px 0 rgba(255, 255, 255, 0.45);
-  transition: background 0.14s, transform 0.08s, box-shadow 0.08s;
+  box-shadow:
+    0 3px 0 #859d20,
+    0 8px 20px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  transition: filter 0.14s, transform 0.08s, box-shadow 0.08s;
   flex-shrink: 0;
   overflow: hidden;
 }
@@ -2142,25 +2191,41 @@ select {
   border-radius: 12px;
 }
 .hf-generate-cta:hover:not(:disabled) {
-  background: #dcff3e;
+  filter: brightness(1.05);
+  box-shadow:
+    0 3px 0 #8ea822,
+    0 10px 24px rgba(209, 254, 23, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 .hf-generate-cta:active:not(:disabled) {
   transform: translateY(1.5px);
-  box-shadow: 0 1.5px 0 #9ec20d;
+  box-shadow:
+    0 1.5px 0 #859d20,
+    0 4px 12px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 .hf-generate-cta:disabled {
-  background: #2b2d30;
-  color: rgba(255, 255, 255, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background:
+    radial-gradient(90% 85% at 50% 96%, rgba(154, 158, 30, 0.42) 0%, rgba(123, 144, 27, 0) 100%),
+    linear-gradient(180deg, #7b901b 0%, #808b18 52%, #868518 100%);
+  color: #141706;
+  border: none;
   opacity: 1;
   cursor: not-allowed;
-  box-shadow: none;
+  box-shadow:
+    0 2px 0 rgba(72, 84, 16, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 [data-theme='studio_light'] .hf-generate-cta:disabled {
-  background: #e4e4e7;
-  color: #71717a;
-  border-color: rgba(9, 9, 11, 0.1);
+  background:
+    radial-gradient(90% 85% at 50% 96%, rgba(196, 206, 98, 0.45) 0%, rgba(164, 182, 84, 0) 100%),
+    linear-gradient(180deg, #a7bb53 0%, #b1be56 55%, #b8bd58 100%);
+  color: #1f250a;
+  border: none;
+  box-shadow:
+    0 2px 0 rgba(125, 142, 54, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 .hf-cta-title {

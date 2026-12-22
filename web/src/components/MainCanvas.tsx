@@ -10,6 +10,7 @@ import {
   Loader2,
   Maximize2,
   Music,
+  Play,
   RefreshCw,
   Search,
   Sparkles,
@@ -24,20 +25,27 @@ import officialLogoUrl from '../assets/logo.png';
 
 const LazyGalleryVideo: React.FC<{
   src: string;
+  posterSrc?: string;
   eager: boolean;
   onError: () => void;
   onExpand?: (resumeAt: number) => void;
-}> = ({ src, eager, onError, onExpand }) => {
-  const { t } = useI18n();
+}> = ({ src, posterSrc, eager, onError, onExpand }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const { t } = useI18n();
   const [shouldLoad, setShouldLoad] = useState(eager);
+  const [inlinePlaying, setInlinePlaying] = useState(false);
+  const [posterFailed, setPosterFailed] = useState(!posterSrc);
+
+  useEffect(() => {
+    if (posterSrc) setPosterFailed(false);
+  }, [posterSrc]);
 
   useEffect(() => {
     if (eager && !shouldLoad) setShouldLoad(true);
   }, [eager, shouldLoad]);
 
   useEffect(() => {
-    if (shouldLoad) return;
+    if (shouldLoad || (posterSrc && !posterFailed && !inlinePlaying)) return;
     const el = videoRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') {
       setShouldLoad(true);
@@ -54,21 +62,51 @@ const LazyGalleryVideo: React.FC<{
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [shouldLoad]);
+  }, [shouldLoad, posterSrc, posterFailed, inlinePlaying]);
+
+  if (posterSrc && !posterFailed && !inlinePlaying) {
+    return (
+      <div className="lazy-video-wrap video-poster-wrap">
+        <img
+          src={posterSrc}
+          alt=""
+          className="video-poster-img"
+          loading={eager ? 'eager' : 'lazy'}
+          decoding="async"
+          onClick={() => onExpand?.(0)}
+          onError={() => setPosterFailed(true)}
+        />
+        <div className="video-poster-scrim" />
+        <button
+          type="button"
+          className="video-inline-play-btn"
+          title={t('在卡片内播放')}
+          aria-label={t('在卡片内播放')}
+          onClick={(e) => {
+            e.stopPropagation();
+            setInlinePlaying(true);
+          }}
+        >
+          <Play size={14} fill="currentColor" />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="lazy-video-wrap">
       <video
         ref={videoRef}
-        src={shouldLoad ? src : undefined}
+        src={inlinePlaying || shouldLoad ? src : undefined}
         controls
         controlsList="nofullscreen"
+        autoPlay={inlinePlaying}
         playsInline
-        preload={shouldLoad ? 'metadata' : 'none'}
+        preload={inlinePlaying || shouldLoad ? 'metadata' : 'none'}
         onMouseEnter={() => {
           if (!shouldLoad) setShouldLoad(true);
         }}
-        onError={shouldLoad ? onError : undefined}
+        onError={inlinePlaying || shouldLoad ? onError : undefined}
       />
       {onExpand && (
         <button
@@ -182,7 +220,7 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
   onOpenLocalFile,
   onOpenExternal,
 }) => {
-  const { t, tr } = useI18n();
+  const { t } = useI18n();
   const [scope, setScope] = useState<'current' | 'all'>('current');
   const [failedMedia, setFailedMedia] = useState<Record<string, boolean>>({});
   const [localFallback, setLocalFallback] = useState<Record<string, boolean>>({});
@@ -194,6 +232,13 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
   const openLightbox = (id: string, resumeAt = 0) => {
     lightboxResumeTimeRef.current = Number.isFinite(resumeAt) && resumeAt > 0.15 ? resumeAt : 0;
     setLightboxId(id);
+  };
+
+  const resolvePosterSrc = (item: GalleryItem): string => {
+    if (mediaBaseUrl && mediaToken && item.type === 'video') {
+      return `${mediaBaseUrl}/poster?id=${encodeURIComponent(item.id)}&t=${encodeURIComponent(mediaToken)}`;
+    }
+    return '';
   };
 
   const resolveMediaSrc = (item: GalleryItem, forceCache = false): string => {
@@ -334,6 +379,7 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
       return (
         <LazyGalleryVideo
           src={resolveMediaSrc(item, false)}
+          posterSrc={resolvePosterSrc(item)}
           eager={Boolean(item.localPath) || idx < 6}
           onError={() => handleMediaError(item)}
           onExpand={(resumeAt) => openLightbox(item.id, resumeAt)}

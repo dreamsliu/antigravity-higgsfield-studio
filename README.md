@@ -1,77 +1,85 @@
+**English** | [简体中文](./README.zh-CN.md)
+
 # Higgsfield Studio for Antigravity
 
-> 一个长在 **Antigravity** 侧边栏里的暗黑影院风 **Higgsfield 独立工作台插件**——**零 API Key、免二次登录、中英双语（自动识别 + 一键切换）**，直接复用你已登录的官方 `higgsfield_mcp` 会话。
->
-> *A dark cinema MCP App workbench for Antigravity — zero API key, bilingual UI (`EN / 中`), headless dual-channel bridge, and local HTTP Range media proxy, reusing your authenticated official `higgsfield_mcp` session.*
+A standalone visual **MCP App workbench** for **Higgsfield** inside **Antigravity** — reusing your signed-in official `higgsfield_mcp` session with **zero API key**, **adaptive host/system theme**, and a built-in **English / 简体中文** toggle.
 
 ---
 
-## 核心特性 / Features
+## Core Features
 
-- **零 API Key · 双通道无头桥接（`AgyBridge`）**：后端静默拉起双 `agy` CLI `stream-json` 通道，直接复用你已登录的官方 `higgsfield_mcp`，不刷屏聊天窗，并支持**云端提交前 0 扣费一键撤回**。
-- **首次打开自动同步 + 登录引导**：打开后若账号尚未同步会自动尝试同步余额、最新模型库、音色与云端画廊；若未检测到官方 `Higgsfield` MCP 登录态，会弹出清晰的中英双语引导横幅。
-- **本地 `127.0.0.1` 流媒体代理（`media-server.mjs`）**：Token 鉴权 + 磁盘缓存 + HTTP Range 分片传输，解决沙箱 `<iframe>` 视频卡顿与无法拖进度条问题。
-- **中英双语全球通用单包（`EN / 中`）**：默认根据系统语言自动切换，顶栏右上角一键在简体中文与 English 间切换并持久化保存。
-- **全套创作工作流**：
-  - **图像 & 视频**：实时动态模型与参数 Schema、`estimate_*_cost` 事前估价、`Unlim / Free Gens` 防误扣保护、导演控制台、`Viral / Genjutsu / Isekai` 特效浏览；
-  - **独立 Audio Studio**：多语种 TTS（Seed Audio 1.5 / Qwen 3.0 / ElevenLabs v4 / Music v2.5）、视频变声、多语言译制、Mirelo SFX 文生音效、Epidemic Sound 音效检索试听下载，以及 **84 根对称波形条列表**；
-  - **原生系统集成**：Windows / macOS 原生文件与文件夹选择框、参考媒体三步静默上传（`media_upload → PUT → media_confirm`）、云端 + 本地双保存（默认 `~/Higgsfield`）、影院级灯箱预览（规避 SEP-1865 `allowfullscreen` 沙箱限制）。
-- **极致轻量分发包**：前端 `vite-plugin-singlefile` + 服务端 `esbuild` 单文件打包，Release 安装包 **< 1 MB、零 `node_modules`、免 `npm install`**。
+### 1. Multi-Modal Creation
+- **Image, Video, Motion & 3D**: Dynamically syncs the latest model catalog and parameter schemas from `models_explore` — no hardcoded model list to maintain.
+- **Dedicated Video Composer**: Text-to-video, video editing, start/end frames, and built-in **Viral / Genjutsu / Isekai** effect browsing.
+- **Dedicated Audio Studio**: Multilingual TTS (`Seed Audio 1.5`, `Qwen 3.0`, `ElevenLabs v4`, `Music v2.5`), voice change, multi-language dubbing, Mirelo SFX generation, Epidemic Sound library search/preview/download, and an **84-bar interactive waveform track list**.
+- **Official Workbench Launchers**: One-click access to Canvas, Editing Room, Marketing Studio, Soul Train Wizard, Characters, and Plans.
+
+### 2. Zero API Key & Billing Safety
+- **Zero-Key Auth Reuse**: Runs directly on top of your existing official Higgsfield MCP OAuth login — no separate API key or re-login required.
+- **First-Open Auto-Sync**: Automatically syncs balance, models, voices, and cloud history on first launch, and shows a clear dismissible setup banner if the official plugin is not signed in yet.
+- **Instant Cost Quoting & Guards**: Quotes update automatically as you switch models or parameters (`estimate_*_cost`), preserves `Unlimited` / `Free Gens` switches (never silently falls back to paid credits), and lets you **cancel jobs for 0 credits before cloud submission**.
+
+### 3. Desktop-Grade Experience
+- **Adaptive Theme**: Automatically follows your **Antigravity host & OS light/dark theme**, with manual override for Dark or Light mode in the top bar.
+- **Bilingual UI (`EN / 中文`)**: Auto-detects system language on first run, with a one-click top-bar language switch persisted locally.
+- **Native Media Workflow**: Windows/macOS native file & folder pickers, 3-step silent reference upload (`media_upload → HTTP PUT → media_confirm`), cloud + local dual saving (defaults to `~/Higgsfield`), **instant video first-frame poster thumbnails**, in-app lightbox preview, and OS player launch.
+
+### 4. Lightweight Single-Package Distribution
+- Single-file frontend (`vite-plugin-singlefile`) + single-file MCP server (`esbuild`).
+- Release zip is **< 400 KB**, **zero `node_modules`**, and requires **no `npm install`**.
 
 ---
 
-## 架构一览 / Architecture
+## 2-Step Quick Start
+
+### Prerequisites
+1. **Antigravity** desktop client installed (with local `agy` CLI available).
+2. Official **Higgsfield** plugin installed and signed in via **Antigravity Plugins Manager**.
+
+### Install
+1. Download **`higgsfield-studio-v1.0.0.zip`** from **Releases** (zero dependencies, no `npm install`).
+2. Extract the `higgsfield-studio` folder into:
+   - Windows / macOS: `~/.gemini/config/plugins/higgsfield-studio`
+3. Restart or refresh Antigravity and open **`Higgsfield Studio`** (`+` → `Higgsfield Studio` in the chat side pane, or from the left sidebar). Your account balance, latest models, voices, and history sync automatically on first open.
+
+> **Optional environment variable**: Set `HIGGSFIELD_STUDIO_BRIDGE_MODEL` if you want to pin a specific model for the background bridge. By default it uses your local Antigravity default model with `--effort low`.
+
+---
+
+## Architecture
 
 ![Higgsfield Studio — Zero API Key Headless Bridge Architecture](./docs/arch_dual_mcp.jpg)
 
-| 层级 | 技术栈 | 职责 |
+| Layer | Stack | Responsibility |
 | :--- | :--- | :--- |
-| **Studio UI** | React 19 + TypeScript + Vite (`vite-plugin-singlefile`) | 单文件暗黑影院工作台（`ui://higgsfield-studio/app.html`，内置 `EN / 中` 双语） |
-| **Local MCP Server** | Node.js `stdio` (`@modelcontextprotocol/sdk`, 26 tools) | 本地 `state.json` 持久化、原生文件/文件夹弹窗、自动下载落盘、任务队列 |
-| **Local Media Proxy** | Node.js HTTP (`127.0.0.1`, Token Auth + Range) | 本地缓存与分片流媒体代理，解决沙箱 iframe 视频/音频流畅播放与拖拽 |
-| **Headless AgyBridge** | Dual `agy` CLI (`stream-json`, `--effort low`) | 后台无打扰直连已登录的官方 `higgsfield_mcp`，免填 API Key、免二次登录 |
+| **Studio UI** | React 19 + TypeScript + Vite (`vite-plugin-singlefile`) | Single-file adaptive-theme workbench (`EN / 中文`, `ui://higgsfield-studio/app.html`) |
+| **Local MCP Server** | Node.js `stdio` (`@modelcontextprotocol/sdk`, 26 tools) | Local `state.json` persistence, native OS dialogs, auto-download, job queue |
+| **Local Media Proxy** | Node.js HTTP (`127.0.0.1`, Token Auth + HTTP Range) | Smooth video/audio seeking, disk cache, and `ffmpeg` first-frame poster cache |
+| **Headless AgyBridge** | Dual `agy` CLI (`stream-json`, `--effort low`) | Quiet background bridge to official `higgsfield_mcp` (zero chat noise, pre-cloud cancel) |
 
 ---
 
-## 别人装完怎么用？（2 步零 Key 上手）
-
-### 前提条件 / Prerequisites
-1. 已安装 **Antigravity** 桌面客户端（需包含本机 `agy` CLI）。
-2. 在 Antigravity 插件市场（**Plugins Manager**）安装官方 **Higgsfield** 插件并完成一次 OAuth 登录。
-
-### 安装步骤 / Install
-1. 前往本仓库 **Releases** 页面，下载最新的 **`higgsfield-studio-v1.0.0.zip`**（**< 1 MB，免 `npm install`**）。
-2. 解压后，将 `higgsfield-studio` 文件夹放进本地插件目录：
-   - Windows / macOS：`~/.gemini/config/plugins/higgsfield-studio`
-3. 刷新或重启 Antigravity，打开 **`Higgsfield Studio`**（对话右侧栏 `+` → `Higgsfield Studio`，或左侧全局导航）：
-   - **首次打开会自动同步**你的余额、模型库、音色与云端作品（完全复用你的官方登录态，不会带入任何他人数据）；
-   - 如尚未登录官方插件，顶部会出现引导横幅，登录完点 **「重试同步 / Retry Sync」** 即可。
-
-> **环境变量（可选）**：如需覆盖后台桥接使用的模型档位，可设置 `HIGGSFIELD_STUDIO_BRIDGE_MODEL`；默认留空以自动使用你本机 Antigravity 的可用默认模型（`--effort low`）。
-
----
-
-## 开发者从源码构建 / Build from Source
+## Build from Source
 
 ```bash
-# 1. 安装依赖
+# 1. Install dependencies
 npm install
 
-# 2. 类型检查 & 构建单文件前端 UI (dist/index.html)
+# 2. Type-check and build the single-file UI (dist/index.html)
 npm run typecheck
 npm run build:ui
 
-# 3. 打包纯净 Release 分发包（生成 release-dist/higgsfield-studio-v1.0.0.zip）
+# 3. Package the zero-dependency release zip (release-dist/higgsfield-studio-v1.0.0.zip)
 node scripts/build-release.mjs
 ```
 
 ---
 
-## 免责声明 / Disclaimer
+## Disclaimer
 
-本项目为**非官方社区开源插件（Unofficial community plugin）**，与 **Higgsfield.ai** 官方无隶属或背书关系。所有云端模型调用、积分计费与账户权益均由用户自行登录的官方 Higgsfield MCP 服务处理。
+This is an **unofficial community plugin**, not affiliated with or endorsed by **Higgsfield.ai**. All cloud model execution, billing, and account quotas are handled directly by your authenticated official Higgsfield MCP server.
 
-`assets/logo.png` 与 `web/src/assets/logo.png` 仅用于标识其对接的服务，相关商标及品牌权益归 Higgsfield.ai 所有。
+`assets/logo.png` and `web/src/assets/logo.png` are used solely to identify the connected service; all trademarks belong to Higgsfield.ai.
 
 ## License
 

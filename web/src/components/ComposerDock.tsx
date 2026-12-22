@@ -248,6 +248,8 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
   const motionMissingMedia =
     tab === 'motion' && (!hasVideoMedia || (needsMotionImage && !hasImageMedia));
   const canSubmit = hasContent && !motionMissingMedia && !submitting;
+  const buttonDisabled =
+    tab === 'motion' ? motionMissingMedia || !hasContent || submitting : submitting;
   const ModelIcon = tab === 'image' ? ImageIcon : tab === 'motion' ? Move : tab === 'threeD' ? Box : AudioLines;
   const numericCost = quoteEntry?.numericCost;
   const rawCostText = quoteEntry?.costText ? quoteEntry.costText.replace(/\s*积分$/, '') : '';
@@ -752,9 +754,12 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
         <button
           type="button"
           className="hf-generate-cta"
-          disabled={!canSubmit}
+          disabled={buttonDisabled}
           onClick={() => {
-            if (!canSubmit) return;
+            if (buttonDisabled) return;
+            if (!hasContent) {
+              textareaRef.current?.focus();
+            }
             onGenerate();
           }}
           title={
