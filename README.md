@@ -13,7 +13,7 @@ A universal **Windows & macOS** visual **Higgsfield workbench plugin** inside **
 | | Higgsfield Web App | Pure Chat MCP | **Higgsfield Studio** |
 | :--- | :--- | :--- | :--- |
 | **Intuitiveness** | Cluttered with dense elements | Typing prompts to tweak every param | **Direct visual controls in a few clicks** |
-| **Speed & Weight** | Heavy in browser, lags over time | No gallery or waveform preview | **Single ~355 KB package, fast & light** |
+| **Speed & Weight** | Heavy in browser, lags over time | No gallery or waveform preview | **Single ~360 KB package, fast & light** |
 | **Desktop Experience** | No official desktop client | No native file picker | **Side-pane workbench + native OS dialogs** |
 | **Workflow Freedom** | Jumping across web pages | Hard to fine-tune combinations | **One-click start frame, dual save, theme & i18n** |
 
@@ -29,12 +29,12 @@ Dynamically syncs the latest models and parameter schemas (no hardcoded model li
 ![Image Studio](./docs/screenshots/01-image-studio.png)
 
 ### 2. Dedicated Video Composer & Effects
-Combines text-to-video, video editing, start/end frames, and **Viral / Genjutsu / Isekai** effect browsing in one flow. Send any gallery image directly to the video start frame, backed by a local Range proxy and optional **`ffmpeg` instant first-frame thumbnails**.
+Combines text-to-video, video editing, start/end frames, and **Viral / Genjutsu / Isekai** effect browsing in one flow. Clicking **`Image / Video / Audio`** opens a **cross-tab gallery picker + local upload popover** (with Ref / Start / End frame tabs for images) so you can pull existing images, videos, and audio directly without switching tabs, backed by a local Range proxy and optional **`ffmpeg` instant first-frame thumbnails**.
 
 ![Video Studio](./docs/screenshots/02-video-studio.png)
 
 ### 3. Dedicated Audio Studio (84-Bar Waveform)
-Multilingual TTS (`Seed Audio 1.5`, `Qwen 3.0`, `ElevenLabs v4`, `Music v2.5`), voice change, dubbing, Mirelo SFX generation, and Epidemic Sound search/preview/download — paired with an **84-bar interactive waveform track list**.
+Multilingual TTS (`Seed Audio 1.5`, `Qwen 3.0`, `ElevenLabs v4`, `Music v2.5`), voice change, dubbing, Mirelo SFX generation, and Epidemic Sound search/preview/download — paired with an **84-bar interactive waveform track list** and one-click **Send to Video Ref**.
 
 ![Audio Studio](./docs/screenshots/03-audio-studio.png)
 
