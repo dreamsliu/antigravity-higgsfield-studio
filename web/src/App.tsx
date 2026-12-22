@@ -943,6 +943,45 @@ export const App: React.FC = () => {
     showToast('success', '已送入视频首帧');
   };
 
+  const handleSendToVideoReference = (item: GalleryItem) => {
+    const role =
+      item.type === 'video'
+        ? 'video_references'
+        : item.type === 'audio'
+          ? 'audio_references'
+          : 'image_references';
+    let alreadyExists = false;
+    setState((prev) => {
+      if (!prev) return prev;
+      const cur = prev.ui.drafts.video;
+      if ((cur.medias || []).some((m) => m.value === item.id && m.role === role)) {
+        alreadyExists = true;
+        return prev;
+      }
+      const nextMedias = [
+        ...(cur.medias || []),
+        {
+          id: `vref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          role,
+          value: item.id,
+          label: item.model || item.id.slice(0, 8),
+          previewUrl: item.type === 'image' ? item.previewUrl : undefined,
+        },
+      ];
+      const videoModel = resolveModel(prev.catalog.video, cur);
+      const canOmni = videoModel.parameters.some((p) => p.name === 'mode' && p.options?.includes('omni_reference'));
+      const nextParams = cur.params.mode === 't2v' && canOmni ? { ...cur.params, mode: 'omni_reference' } : cur.params;
+      const merged: TabDraft = { ...cur, medias: nextMedias, params: nextParams };
+      persistDraft({ tab: 'video', draft: merged });
+      return { ...prev, ui: { ...prev.ui, drafts: { ...prev.ui.drafts, video: merged } } };
+    });
+    if (alreadyExists) {
+      showToast('info', '已在视频参考中');
+    } else {
+      showToast('success', '已加入视频参考（切到「视频」页即可使用）');
+    }
+  };
+
   const handleAddGalleryAsReference = (item: GalleryItem) => {
     if (!state || !selectedModel) return;
     const role = item.type === 'video'
@@ -1305,6 +1344,7 @@ export const App: React.FC = () => {
           onCancelJob={handleCancelJob}
           onReuseGalleryItem={handleReuseGalleryItem}
           onAddGalleryAsReference={handleAddGalleryAsReference}
+          onSendToVideoRef={handleSendToVideoReference}
           onDownloadMedia={handleDownloadMedia}
           onOpenFolder={handleOpenFolder}
           onOpenExternal={handleOpenExternal}
@@ -1366,6 +1406,8 @@ export const App: React.FC = () => {
               selectedModel={selectedModel}
               draft={currentDraft}
               gallery={state.gallery}
+              mediaBaseUrl={state.mediaBaseUrl}
+              mediaToken={state.mediaToken}
               quoteEntry={currentQuoteEntry}
               pricingHint={requiresVideoForPricing ? '传视频后计费' : currentUnquotable?.label}
               pricingReason={currentUnquotable?.reason}
@@ -1402,6 +1444,8 @@ export const App: React.FC = () => {
               selectedModel={selectedModel}
               draft={currentDraft}
               gallery={state.gallery}
+              mediaBaseUrl={state.mediaBaseUrl}
+              mediaToken={state.mediaToken}
               quoteEntry={currentQuoteEntry}
               pricingHint={requiresVideoForPricing ? '传视频后计费' : currentUnquotable?.label}
               pricingReason={currentUnquotable?.reason}

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AtSign,
   AudioLines,
+  Check,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -41,7 +42,7 @@ import {
 import { useI18n } from '../i18n';
 
 export type VideoModeTab = 'create' | 'edit' | 'effects';
-type PopoverId = null | 'model' | 'aspect' | 'resolution' | 'duration' | 'media' | 'mention';
+type PopoverId = null | 'model' | 'aspect' | 'resolution' | 'duration' | 'media' | 'mention' | 'ref_image' | 'ref_video' | 'ref_audio';
 
 interface VideoComposerDockProps {
   videoSubTab: VideoModeTab;
@@ -52,6 +53,8 @@ interface VideoComposerDockProps {
   selectedModel: ModelSchema;
   draft: TabDraft;
   gallery: GalleryItem[];
+  mediaBaseUrl?: string;
+  mediaToken?: string;
   quoteEntry: QuoteCacheEntry | null;
   pricingHint?: string;
   pricingReason?: string;
@@ -81,6 +84,8 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
   selectedModel,
   draft,
   gallery,
+  mediaBaseUrl,
+  mediaToken,
   quoteEntry,
   pricingHint,
   pricingReason,
@@ -106,13 +111,22 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
   const [openPopover, setOpenPopover] = useState<PopoverId>(null);
   const [modelSearch, setModelSearch] = useState('');
   const [mediaRole, setMediaRole] = useState(selectedModel.mediaRoles[0] || 'image_references');
+  const [refImageRole, setRefImageRole] = useState(() =>
+    selectedModel.mediaRoles.includes('image_references')
+      ? 'image_references'
+      : selectedModel.mediaRoles.find((r) => r === 'start_image' || r === 'image' || r.includes('image')) || 'image_references',
+  );
   const [mediaInput, setMediaInput] = useState('');
 
   useEffect(() => {
     if (selectedModel.mediaRoles.length > 0 && !selectedModel.mediaRoles.includes(mediaRole)) {
       setMediaRole(selectedModel.mediaRoles[0]);
     }
-  }, [selectedModel, mediaRole]);
+    const imgRoles = selectedModel.mediaRoles.filter((r) => r.includes('image'));
+    if (imgRoles.length > 0 && !imgRoles.includes(refImageRole)) {
+      setRefImageRole(imgRoles.includes('image_references') ? 'image_references' : imgRoles[0]);
+    }
+  }, [selectedModel, mediaRole, refImageRole]);
 
   useEffect(() => {
     if (!openPopover) return;
@@ -266,17 +280,167 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
     textareaRef.current?.focus();
   };
 
-  const quickUploadByKind = (kind: 'image' | 'video' | 'audio') => {
+  const imageRoles = useMemo(
+    () => selectedModel.mediaRoles.filter((r) => r.includes('image')),
+    [selectedModel.mediaRoles],
+  );
+  const videoRole = selectedModel.mediaRoles.find((r) => r.includes('video')) || 'video_references';
+  const audioRole = selectedModel.mediaRoles.find((r) => r.includes('audio')) || 'audio_references';
+
+  const quickUploadByKind = (kind: 'image' | 'video' | 'audio', explicitRole?: string) => {
     const roles = selectedModel.mediaRoles;
-    let role = roles[0] || 'image_references';
-    if (kind === 'image') {
-      role = roles.find((r) => r === 'image_references' || r === 'start_image' || r === 'image') || role;
-    } else if (kind === 'video') {
-      role = roles.find((r) => r.includes('video')) || role;
-    } else if (kind === 'audio') {
-      role = roles.find((r) => r.includes('audio')) || role;
+    let role = explicitRole || roles[0] || 'image_references';
+    if (!explicitRole) {
+      if (kind === 'image') {
+        role = refImageRole || roles.find((r) => r === 'image_references' || r === 'start_image' || r === 'image') || role;
+      } else if (kind === 'video') {
+        role = videoRole;
+      } else if (kind === 'audio') {
+        role = audioRole;
+      }
     }
     onPickLocalMedia(role);
+  };
+
+  const toggleGalleryRef = (g: GalleryItem, role: string) => {
+    const existing = (draft.medias || []).find((m) => m.value === g.id && m.role === role);
+    if (existing) {
+      removeMedia(existing.id);
+      return;
+    }
+    const nextItem: MediaSlotItem = {
+      id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      role,
+      value: g.id,
+      label: g.model || g.id.slice(0, 8),
+      previewUrl: g.type === 'image' ? g.previewUrl : undefined,
+    };
+    const nextMedias = [...(draft.medias || []), nextItem];
+    if (draft.params.mode === 't2v' && modeParam?.options?.includes('omni_reference')) {
+      onDraftChange({ medias: nextMedias, params: { ...draft.params, mode: 'omni_reference' } });
+    } else {
+      onDraftChange({ medias: nextMedias });
+    }
+  };
+
+  const renderRefPickerPopover = (kind: 'image' | 'video' | 'audio') => {
+    const activeRole = kind === 'image' ? refImageRole : kind === 'video' ? videoRole : audioRole;
+    const filtered = gallery.filter((g) => g.type === kind).slice(0, 24);
+    const title =
+      kind === 'image' ? t('选择参考图片') : kind === 'video' ? t('选择参考视频') : t('选择参考音频');
+    const emptyHint =
+      kind === 'image'
+        ? t('画廊里还没有图片作品，可点右上角「本地上传」')
+        : kind === 'video'
+          ? t('画廊里还没有视频作品，可点右上角「本地上传」')
+          : t('画廊里还没有音频作品，可点右上角「本地上传」');
+
+    const roleLabel = (r: string) => {
+      if (r === 'start_image') return t('首帧');
+      if (r === 'end_image') return t('尾帧');
+      return t('参考图');
+    };
+
+    return (
+      <div className="popover-panel ref-picker-popover">
+        <div className="popover-header">
+          <span>{title}</span>
+          <button
+            type="button"
+            className="icon-btn accent-outline"
+            style={{ height: 24, padding: '0 8px', fontSize: 11 }}
+            onClick={() => {
+              quickUploadByKind(kind, activeRole);
+              setOpenPopover(null);
+            }}
+          >
+            <Upload size={11} /> {t('本地上传')}
+          </button>
+        </div>
+
+        {kind === 'image' && imageRoles.length > 1 && (
+          <div className="ref-role-tabs">
+            {imageRoles.map((r) => (
+              <button
+                type="button"
+                key={r}
+                className={`seg-pill ${refImageRole === r ? 'active' : ''}`}
+                onClick={() => setRefImageRole(r)}
+              >
+                {roleLabel(r)}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {filtered.length === 0 ? (
+          <div className="helper-note" style={{ padding: '12px 4px' }}>{emptyHint}</div>
+        ) : kind === 'audio' ? (
+          <div className="ref-picker-audio-list">
+            {filtered.map((g) => {
+              const selected = (draft.medias || []).some((m) => m.value === g.id && m.role === activeRole);
+              return (
+                <button
+                  type="button"
+                  key={g.id}
+                  className={`ref-picker-audio-row ${selected ? 'selected' : ''}`}
+                  onClick={() => toggleGalleryRef(g, activeRole)}
+                >
+                  <AudioLines size={13} className="ref-picker-audio-ico" />
+                  <div className="ref-picker-audio-meta">
+                    <span className="ref-picker-audio-model">{displayModelName(g.model, allModels)}</span>
+                    <span className="ref-picker-audio-prompt">{g.prompt || g.id.slice(0, 10)}</span>
+                  </div>
+                  {selected && <Check size={13} className="ref-picker-audio-check" />}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="ref-picker-grid">
+            {filtered.map((g) => {
+              const selected = (draft.medias || []).some((m) => m.value === g.id && m.role === activeRole);
+              const thumbUrl =
+                kind === 'image'
+                  ? g.previewUrl
+                  : mediaBaseUrl && mediaToken
+                    ? `${mediaBaseUrl}/poster?id=${encodeURIComponent(g.id)}&t=${encodeURIComponent(mediaToken)}`
+                    : '';
+              return (
+                <button
+                  type="button"
+                  key={g.id}
+                  className={`ref-picker-tile ${selected ? 'selected' : ''}`}
+                  title={g.prompt || displayModelName(g.model, allModels)}
+                  onClick={() => toggleGalleryRef(g, activeRole)}
+                >
+                  {thumbUrl ? (
+                    <img
+                      src={thumbUrl}
+                      alt=""
+                      className="ref-picker-thumb"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                    />
+                  ) : (
+                    <div className="ref-picker-tile-fallback">
+                      {kind === 'video' ? <Film size={16} /> : <ImageIcon size={16} />}
+                    </div>
+                  )}
+                  {selected && (
+                    <span className="ref-picker-check">
+                      <Check size={10} />
+                    </span>
+                  )}
+                  <span className="ref-picker-tile-label">{displayModelName(g.model, allModels)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
   };
 
   const effectivePrompt = buildEffectivePrompt(draft);
@@ -473,37 +637,46 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
               <div className="hf-video-ref-strip">
                 <div className="hf-ref-trigger-group">
                   {selectedModel.mediaRoles.some((r) => r.includes('image')) && (
-                    <button
-                      type="button"
-                      className="hf-ref-icon-btn"
-                      onClick={() => quickUploadByKind('image')}
-                      title={t('上传参考图片 / 首尾帧')}
-                    >
-                      <ImageIcon size={12} />
-                      <span>{t('图片')}</span>
-                    </button>
+                    <div className="popover-anchor">
+                      <button
+                        type="button"
+                        className={`hf-ref-icon-btn ${openPopover === 'ref_image' ? 'active' : ''}`}
+                        onClick={() => togglePopover('ref_image')}
+                        title={t('从画廊选择或上传参考图片')}
+                      >
+                        <ImageIcon size={12} />
+                        <span>{t('图片')}</span>
+                      </button>
+                      {openPopover === 'ref_image' && renderRefPickerPopover('image')}
+                    </div>
                   )}
                   {selectedModel.mediaRoles.some((r) => r.includes('video')) && (
-                    <button
-                      type="button"
-                      className="hf-ref-icon-btn"
-                      onClick={() => quickUploadByKind('video')}
-                      title={t('上传源视频 / 参考视频')}
-                    >
-                      <Film size={12} />
-                      <span>{t('视频')}</span>
-                    </button>
+                    <div className="popover-anchor">
+                      <button
+                        type="button"
+                        className={`hf-ref-icon-btn ${openPopover === 'ref_video' ? 'active' : ''}`}
+                        onClick={() => togglePopover('ref_video')}
+                        title={t('从画廊选择或上传参考视频')}
+                      >
+                        <Film size={12} />
+                        <span>{t('视频')}</span>
+                      </button>
+                      {openPopover === 'ref_video' && renderRefPickerPopover('video')}
+                    </div>
                   )}
                   {selectedModel.mediaRoles.some((r) => r.includes('audio')) && (
-                    <button
-                      type="button"
-                      className="hf-ref-icon-btn"
-                      onClick={() => quickUploadByKind('audio')}
-                      title={t('上传参考音频')}
-                    >
-                      <AudioLines size={12} />
-                      <span>{t('音频')}</span>
-                    </button>
+                    <div className="popover-anchor">
+                      <button
+                        type="button"
+                        className={`hf-ref-icon-btn ${openPopover === 'ref_audio' ? 'active' : ''}`}
+                        onClick={() => togglePopover('ref_audio')}
+                        title={t('从画廊选择或上传参考音频')}
+                      >
+                        <AudioLines size={12} />
+                        <span>{t('音频')}</span>
+                      </button>
+                      {openPopover === 'ref_audio' && renderRefPickerPopover('audio')}
+                    </div>
                   )}
                 </div>
 

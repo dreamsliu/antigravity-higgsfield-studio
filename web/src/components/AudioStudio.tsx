@@ -105,6 +105,7 @@ interface AudioStudioProps {
   onCancelJob?: (jobId: string) => void;
   onReuseGalleryItem: (item: GalleryItem) => void;
   onAddGalleryAsReference: (item: GalleryItem) => void;
+  onSendToVideoRef?: (item: GalleryItem) => void;
   onDownloadMedia: (item: GalleryItem) => Promise<void>;
   onOpenFolder: (path?: string, selectFile?: boolean) => void;
   onOpenExternal: (url: string) => void;
@@ -144,6 +145,7 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
   onCancelJob,
   onReuseGalleryItem,
   onAddGalleryAsReference,
+  onSendToVideoRef,
   onDownloadMedia,
   onOpenFolder,
   onOpenExternal,
@@ -1044,6 +1046,7 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
             onToggleFavorite={onToggleFavorite}
             onReuseItem={onReuseGalleryItem}
             onAddAsReference={onAddGalleryAsReference}
+            onSendToVideoRef={onSendToVideoRef}
             onDownloadMedia={handleDownloadClick}
             onOpenFolder={onOpenFolder}
             onOpenExternal={onOpenExternal}

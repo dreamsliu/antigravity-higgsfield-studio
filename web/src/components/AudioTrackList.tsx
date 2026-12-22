@@ -4,6 +4,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Film,
   FolderOpen,
   Heart,
   ImagePlus,
@@ -24,6 +25,7 @@ interface AudioTrackListProps {
   onToggleFavorite?: (id: string) => void;
   onReuseItem: (item: GalleryItem) => void;
   onAddAsReference: (item: GalleryItem) => void;
+  onSendToVideoRef?: (item: GalleryItem) => void;
   onDownloadMedia: (item: GalleryItem) => Promise<void>;
   onOpenFolder: (path?: string, selectFile?: boolean) => void;
   onOpenExternal: (url: string) => void;
@@ -109,6 +111,7 @@ export const AudioTrackList: React.FC<AudioTrackListProps> = ({
   onToggleFavorite,
   onReuseItem,
   onAddAsReference,
+  onSendToVideoRef,
   onDownloadMedia,
   onOpenFolder,
   onOpenExternal,
@@ -391,6 +394,18 @@ export const AudioTrackList: React.FC<AudioTrackListProps> = ({
                         </button>
                         {openMenuId === item.id && (
                           <div className="audio-more-menu">
+                            {onSendToVideoRef && (
+                              <button
+                                type="button"
+                                className="audio-menu-item"
+                                onClick={() => {
+                                  onSendToVideoRef(item);
+                                  setOpenMenuId(null);
+                                }}
+                              >
+                                <Film size={13} /> {trText('送入视频参考')}
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="audio-menu-item"
@@ -399,7 +414,7 @@ export const AudioTrackList: React.FC<AudioTrackListProps> = ({
                                 setOpenMenuId(null);
                               }}
                             >
-                              <ImagePlus size={13} /> 加入参考槽位
+                              <ImagePlus size={13} /> {trText('加入参考槽位')}
                             </button>
                             {item.previewUrl && (
                               <button
@@ -410,7 +425,7 @@ export const AudioTrackList: React.FC<AudioTrackListProps> = ({
                                   setOpenMenuId(null);
                                 }}
                               >
-                                <ExternalLink size={13} /> 在浏览器打开
+                                <ExternalLink size={13} /> {trText('在浏览器打开')}
                               </button>
                             )}
                             <button
@@ -421,7 +436,7 @@ export const AudioTrackList: React.FC<AudioTrackListProps> = ({
                                 setOpenMenuId(null);
                               }}
                             >
-                              <Trash2 size={13} /> 移除并隐藏
+                              <Trash2 size={13} /> {trText('移除并隐藏')}
                             </button>
                           </div>
                         )}

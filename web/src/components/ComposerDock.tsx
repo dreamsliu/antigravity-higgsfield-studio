@@ -53,6 +53,8 @@ interface ComposerDockProps {
   selectedModel: ModelSchema;
   draft: TabDraft;
   gallery: GalleryItem[];
+  mediaBaseUrl?: string;
+  mediaToken?: string;
   quoteEntry: QuoteCacheEntry | null;
   pricingHint?: string;
   pricingReason?: string;
@@ -76,6 +78,8 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
   selectedModel,
   draft,
   gallery,
+  mediaBaseUrl,
+  mediaToken,
   quoteEntry,
   pricingHint,
   pricingReason,
@@ -430,23 +434,66 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                         ))}
                       </div>
                     )}
-                    {gallery.length > 0 && (
-                      <div>
-                        <div className="chip-group-label">{t('从画廊快选')}</div>
-                        <div className="pill-grid">
-                          {gallery.slice(0, 6).map((g) => (
-                            <button
-                              type="button"
-                              key={g.id}
-                              className="director-chip"
-                              onClick={() => addMediaValue(g.id, displayModelName(g.model, allModels), g.type === 'image' ? g.previewUrl : undefined)}
-                            >
-                              + {displayModelName(g.model, allModels)} ({g.id.slice(0, 5)})
-                            </button>
-                          ))}
+                    {gallery.length > 0 && (() => {
+                      const wantType = mediaRole.includes('video')
+                        ? 'video'
+                        : mediaRole.includes('audio')
+                          ? 'audio'
+                          : mediaRole.includes('image') || mediaRole.includes('mask')
+                            ? 'image'
+                            : null;
+                      const matched = (wantType ? gallery.filter((g) => g.type === wantType) : gallery).slice(0, 12);
+                      if (matched.length === 0) return null;
+                      return (
+                        <div>
+                          <div className="chip-group-label">{t('从画廊快选')}</div>
+                          {wantType === 'audio' ? (
+                            <div className="ref-picker-audio-list">
+                              {matched.map((g) => (
+                                <button
+                                  type="button"
+                                  key={g.id}
+                                  className="ref-picker-audio-row"
+                                  onClick={() => addMediaValue(g.id, displayModelName(g.model, allModels))}
+                                >
+                                  <div className="ref-picker-audio-meta">
+                                    <span className="ref-picker-audio-model">{displayModelName(g.model, allModels)}</span>
+                                    <span className="ref-picker-audio-prompt">{g.prompt || g.id.slice(0, 10)}</span>
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="ref-picker-grid">
+                              {matched.map((g) => {
+                                const thumb =
+                                  g.type === 'image'
+                                    ? g.previewUrl
+                                    : g.type === 'video' && mediaBaseUrl && mediaToken
+                                      ? `${mediaBaseUrl}/poster?id=${encodeURIComponent(g.id)}&t=${encodeURIComponent(mediaToken)}`
+                                      : '';
+                                return (
+                                  <button
+                                    type="button"
+                                    key={g.id}
+                                    className="ref-picker-tile"
+                                    title={g.prompt || displayModelName(g.model, allModels)}
+                                    onClick={() => addMediaValue(g.id, displayModelName(g.model, allModels), g.type === 'image' ? g.previewUrl : undefined)}
+                                  >
+                                    {thumb ? (
+                                      <img src={thumb} alt="" className="ref-picker-thumb" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                                    ) : (
+                                      <div className="ref-picker-tile-fallback">{g.model.slice(0, 2).toUpperCase()}</div>
+                                    )}
+                                    <span className="ref-picker-tile-label">{displayModelName(g.model, allModels)}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 )}
               </div>
