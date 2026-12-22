@@ -269,7 +269,7 @@ const MODEL_DISPLAY_MAP: Record<string, string> = {
   audio_dubbing: 'ElevenLabs 配音',
   epidemic_sound: 'Epidemic Sound',
   hunyuan3d_v3_1_text_to_3d: 'Hunyuan 3D v3.1',
-  meshy_6_text_to_3d: 'Meshy 6',
+  meshy_v6_text_to_3d: 'Meshy 6',
   sam_3_3d: 'SAM 3 3D Objects',
 };
 

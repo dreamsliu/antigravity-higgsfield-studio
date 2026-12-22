@@ -941,6 +941,7 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
                 if (buttonDisabled) return;
                 if (!hasContent) {
                   textareaRef.current?.focus();
+                  return;
                 }
                 onGenerate();
               }}

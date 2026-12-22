@@ -759,6 +759,7 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
             if (buttonDisabled) return;
             if (!hasContent) {
               textareaRef.current?.focus();
+              return;
             }
             onGenerate();
           }}

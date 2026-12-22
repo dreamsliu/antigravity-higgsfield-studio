@@ -132,7 +132,20 @@ const EXACT_ZH_TO_EN: Record<string, string> = {
   '9:16 遮挡区': '9:16 UI overlay',
   '遮挡区': 'UI overlay',
   '· 本地': '· Local',
-  '中': 'ZH',
+  '中': 'Medium',
+  '建筑': 'Places',
+  '电影分镜': 'Film',
+  '时尚人像': 'Portrait',
+  '产品': 'Product',
+  '海报': 'Ads',
+  '角色设计': 'Character',
+  '插画': 'Art',
+  '生活方式': 'Lifestyle',
+  '自然风光': 'Nature',
+  'UI': 'UI',
+  '排队等待提交云端（此刻取消 0 扣费）...': 'Queued before cloud submit (0 cost to cancel)...',
+  '正在调用 Higgsfield 云端生成...': 'Calling Higgsfield cloud generation...',
+  '[00:00]': '[00:00]',
 
   // Empty States & Hints
   '今天想创作什么画面？': 'What will you create today?',
@@ -538,6 +551,8 @@ const REGEX_ZH_TO_EN: Array<[RegExp, (...m: string[]) => string]> = [
   [/^上次任务已超时或中断，请重试或手动点击「保存」$/, () => 'Previous task timed out or interrupted. Retry or click Save.'],
   [/^预计\s*([0-9]+(?:\.[0-9]+)?)\s*积分$/, (n) => `Est. ${n} credits`],
   [/^预计消耗：(.+?)（右键重估）$/, (c) => `Est. cost: ${translateText(c, 'en')} (right-click to re-quote)`],
+  [/^预计消耗：(.+?)（右键可重估）$/, (c) => `Est. cost: ${translateText(c, 'en')} (right-click to re-quote)`],
+  [/^已同步\s*(\d+)\s*个\s*(.+?)\s*模型$/, (n, kind) => `Synced ${n} ${translateText(kind, 'en')} models`],
   [/^([0-9:]+|--:--)\s*·\s*音频作品$/, (d) => `${d} · Audio`],
 ];
 

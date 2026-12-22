@@ -13,6 +13,12 @@ const ZIP_PATH = path.join(OUT_ROOT, `higgsfield-studio-v${pkg.version}.zip`);
 
 const require = createRequire(import.meta.url);
 const esbuild = require(path.join(ROOT, 'node_modules', 'esbuild'));
+const uiHtmlPath = path.join(ROOT, 'dist', 'index.html');
+try {
+  await fs.access(uiHtmlPath);
+} catch {
+  throw new Error('Missing dist/index.html — run "npm run build:ui" before "node scripts/build-release.mjs".');
+}
 
 await fs.rm(STAGE_DIR, { recursive: true, force: true });
 await fs.rm(ZIP_PATH, { force: true });
@@ -58,15 +64,10 @@ await fs.writeFile(
 );
 
 if (process.platform === 'win32') {
-  execFileSync(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-Command',
-      `Compress-Archive -Path '${STAGE_DIR.replace(/'/g, "''")}' -DestinationPath '${ZIP_PATH.replace(/'/g, "''")}' -Force`,
-    ],
-    { stdio: 'inherit' },
-  );
+  // Use Windows bsdtar (tar.exe) so ZIP entries always use POSIX '/' separators for macOS/Linux compatibility
+  execFileSync('tar.exe', ['-a', '-c', '-f', ZIP_PATH, '-C', OUT_ROOT, 'higgsfield-studio'], {
+    stdio: 'inherit',
+  });
 } else {
   execFileSync('zip', ['-r', ZIP_PATH, 'higgsfield-studio'], { cwd: OUT_ROOT, stdio: 'inherit' });
 }

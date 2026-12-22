@@ -220,7 +220,7 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
     () =>
       activeJobs.filter(
         (j) =>
-          (j.kind === 'audio' || j.kind === 'voice_change') &&
+          (j.kind === 'audio' || j.kind === 'voice_change' || j.model === 'voice_change') &&
           j.status !== 'completed' &&
           j.status !== 'failed' &&
           j.status !== 'cancelled',

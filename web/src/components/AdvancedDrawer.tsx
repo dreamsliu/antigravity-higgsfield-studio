@@ -58,6 +58,13 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
   const [dirInput, setDirInput] = useState(settings.localSaveDir);
   const [showJson, setShowJson] = useState(false);
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = React.useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     setDirInput(settings.localSaveDir);
@@ -88,20 +95,24 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
     onDraftChange({ benefits: next });
   };
 
+  const markCopied = () => {
+    setCopied(true);
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600);
+  };
+
   const handleCopyJson = async () => {
     const text = JSON.stringify(payload, null, 2);
     if (onCopyText) {
       const ok = await onCopyText(text);
       if (ok) {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1600);
+        markCopied();
         return;
       }
     }
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
+      markCopied();
     } catch {
       setShowJson(true);
     }
@@ -422,7 +433,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
                   >
                     {USE_CASES.map((u) => (
                       <option key={u.value} value={u.value}>
-                        {tr(u.label, u.value)}
+                        {t(u.label)}
                       </option>
                     ))}
                   </select>

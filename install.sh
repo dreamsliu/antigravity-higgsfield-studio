@@ -27,7 +27,7 @@ echo "Downloading: ${ZIP_URL}"
 curl -fsSL --connect-timeout 15 -L "${ZIP_URL}" -o "${TMP_DIR}/plugin.zip"
 
 mkdir -p "${TMP_DIR}/extract" "${PLUGINS_DIR}"
-unzip -q -o "${TMP_DIR}/plugin.zip" -d "${TMP_DIR}/extract"
+unzip -q -o "${TMP_DIR}/plugin.zip" -d "${TMP_DIR}/extract" || [ $? -eq 1 ]
 
 SRC_DIR="${TMP_DIR}/extract/higgsfield-studio"
 if [ ! -f "${SRC_DIR}/plugin.json" ]; then
@@ -52,8 +52,23 @@ for req in "plugin.json" "mcp_config.json" "dist/index.html" "server/bundle.mjs"
   fi
 done
 
+AGY_BIN=""
 if command -v agy >/dev/null 2>&1; then
-  agy plugin validate "${TARGET_DIR}" --strict || true
+  AGY_BIN="$(command -v agy)"
+else
+  for cand in \
+    "${HOME}/.local/bin/agy" \
+    "/opt/homebrew/bin/agy" \
+    "/usr/local/bin/agy" \
+    "/Applications/Antigravity.app/Contents/MacOS/agy"; do
+    if [ -x "${cand}" ]; then
+      AGY_BIN="${cand}"
+      break
+    fi
+  done
+fi
+if [ -n "${AGY_BIN}" ]; then
+  "${AGY_BIN}" plugin validate "${TARGET_DIR}" --strict || true
 fi
 
 echo ""

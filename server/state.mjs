@@ -170,6 +170,8 @@ export class StudioStateStore {
     this.statePath = path.join(dataDir, 'state.json');
     this.state = null;
     this.lastMtimeMs = 0;
+    this._seq = 0;
+    this._writeQueue = Promise.resolve();
   }
 
   async load(force = false) {
@@ -229,10 +231,10 @@ export class StudioStateStore {
     return this.state;
   }
 
-  async save() {
+  async _writeDisk() {
     await fs.mkdir(this.dataDir, { recursive: true });
     const payload = JSON.stringify(this.state, null, 2);
-    const tmpPath = `${this.statePath}.tmp-${process.pid}-${Date.now()}`;
+    const tmpPath = `${this.statePath}.tmp-${process.pid}-${Date.now()}-${++this._seq}`;
     try {
       await fs.writeFile(tmpPath, payload, 'utf8');
       await fs.rename(tmpPath, this.statePath);
@@ -247,6 +249,12 @@ export class StudioStateStore {
       this.lastMtimeMs = Date.now();
     }
     return this.state;
+  }
+
+  save() {
+    const run = () => this._writeDisk();
+    this._writeQueue = this._writeQueue.then(run, run);
+    return this._writeQueue;
   }
 
   getSnapshot() {

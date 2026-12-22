@@ -680,7 +680,7 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
                               <button
                                 type="button"
                                 className="mini-action-btn"
-                                style={{ marginLeft: 'auto', color: 'var(--accent)' }}
+                                style={{ marginLeft: 'auto', color: 'var(--accent-text)' }}
                                 onClick={() => onOpenLocalFile(item.localPath!)}
                                 title={t(`用系统播放器秒播本地原片：${item.localPath}`)}
                               >

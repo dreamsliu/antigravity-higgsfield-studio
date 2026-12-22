@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
@@ -10,10 +12,12 @@ import { StudioStateStore } from './state.mjs';
 import { startMediaServer } from './media-server.mjs';
 import {
   AgyBridge,
+  assertSafeHttpUrl,
   detectSystemProxy,
   extractJsonValue,
   findAllToolOutputs,
   findToolOutput,
+  isAllowedMediaFile,
   parseBalanceOutput,
   parseNumericCredit,
   parseVoicesOutput,
@@ -28,10 +32,12 @@ function parseArgs(argv) {
   let dataDir = path.join(PLUGIN_ROOT, '.data');
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--data-dir' && argv[i + 1]) {
-      dataDir = argv[i + 1];
+      const candidate = argv[i + 1];
+      if (!/^\$\{.*\}$/.test(candidate)) dataDir = candidate;
       i++;
     } else if (argv[i].startsWith('--data-dir=')) {
-      dataDir = argv[i].slice('--data-dir='.length);
+      const candidate = argv[i].slice('--data-dir='.length);
+      if (candidate && !/^\$\{.*\}$/.test(candidate)) dataDir = candidate;
     }
   }
   return { dataDir };
@@ -87,7 +93,7 @@ server.registerResource(
   APP_URI,
   {
     title: 'Higgsfield Studio UI',
-    description: 'Dark cinema studio workbench for Higgsfield MCP',
+    description: 'Adaptive-theme visual workbench for Higgsfield MCP',
     mimeType: APP_MIME,
     _meta: RESOURCE_META,
   },
@@ -97,7 +103,8 @@ server.registerResource(
     try {
       html = await fs.readFile(htmlPath, 'utf8');
     } catch (err) {
-      html = `<!doctype html><html><body style="background:#09090B;color:#FAFAFA;font-family:system-ui;padding:24px"><h2>Higgsfield Studio UI 未找到</h2><p>无法读取 ${htmlPath}</p><pre>${String(err)}</pre></body></html>`;
+      const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      html = `<!doctype html><html><body style="background:#09090B;color:#FAFAFA;font-family:system-ui;padding:24px"><h2>Higgsfield Studio UI 未找到</h2><p>无法读取 ${esc(htmlPath)}</p><pre>${esc(err)}</pre></body></html>`;
     }
     return {
       contents: [
@@ -150,7 +157,6 @@ const galleryItemZ = z.object({
   aspectRatio: z.string().optional().default(''),
   createdAt: z.string().optional().default(''),
   params: z.record(z.any()).optional().default({}),
-  localPath: z.string().optional(),
   source: z.string().optional().default('antigravity'),
 });
 
@@ -182,10 +188,7 @@ function safeSegment(str, fallback = 'hf') {
 }
 
 async function downloadToLocalDir(item, saveDir, signal) {
-  const url = item?.previewUrl;
-  if (!url || !/^https?:\/\//i.test(url)) {
-    throw new Error('该作品没有可下载的 HTTP/HTTPS 链接。');
-  }
+  const url = assertSafeHttpUrl(item?.previewUrl);
   if (signal?.aborted) throw new Error('DOWNLOAD_CANCELLED');
   await fs.mkdir(saveDir, { recursive: true });
   const datePart = (item.createdAt ? item.createdAt.slice(0, 10) : new Date().toISOString().slice(0, 10)).replace(/[^0-9]/g, '').slice(0, 8) || new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -201,9 +204,9 @@ async function downloadToLocalDir(item, saveDir, signal) {
   let downloaded = false;
 
   try {
-    const args = ['-fsSL', '--connect-timeout', '15', '--max-time', '180', '--retry', '2'];
+    const args = ['-fsSL', '--proto', '=https,http', '--proto-redir', '=https', '--connect-timeout', '15', '--max-time', '180', '--retry', '2'];
     if (proxyUrl) args.push('--proxy', proxyUrl);
-    args.push('-o', tmpPath, url);
+    args.push('-o', tmpPath, '--', url);
     await new Promise((resolve, reject) => {
       const child = spawn(curlBin, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
       const errDec = new StringDecoder('utf8');
@@ -324,17 +327,20 @@ async function openNativeFolderPicker(initialDir) {
     return stdout || null;
   }
   if (process.platform === 'darwin') {
-    const safeInitial =
-      initialDir && typeof initialDir === 'string'
-        ? initialDir.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
-        : '';
-    const defaultLoc = safeInitial ? ` default location (POSIX file "${safeInitial}")` : '';
-    const script = [
-      'activate',
-      `POSIX path of (choose folder with prompt "Select Higgsfield Studio local save folder"${defaultLoc})`,
-    ].join('\n');
-    const { code, stdout } = await runCommandCapture('osascript', ['-e', script]);
-    return code === 0 && stdout ? stdout.replace(/\/$/, '') : null;
+    const startDir =
+      initialDir && typeof initialDir === 'string' && fsSync.existsSync(initialDir)
+        ? initialDir
+        : os.homedir();
+    const { code, stdout } = await runCommandCapture('osascript', [
+      '-e', 'on run argv',
+      '-e', 'activate',
+      '-e', 'POSIX path of (choose folder with prompt "Select Higgsfield Studio local save folder" default location (POSIX file (item 1 of argv)))',
+      '-e', 'end run',
+      '--',
+      startDir,
+    ]);
+    if (code !== 0 || !stdout) return null;
+    return stdout.length > 1 ? stdout.replace(/\/$/, '') : stdout;
   }
   throw new Error('当前系统暂不支持弹窗选择，请直接输入文件夹路径。');
 }
@@ -391,14 +397,22 @@ async function openNativeMediaPicker(kind = 'auto', multiple = true) {
 
 async function openInFileExplorer(targetPath, selectFile = false) {
   if (process.platform === 'win32') {
-    const args = selectFile ? [`/select,${targetPath}`] : [targetPath];
-    const child = spawn('explorer.exe', args, { detached: true, stdio: 'ignore' });
+    const winPath = path.win32.resolve(targetPath).replace(/"/g, '');
+    const child = selectFile
+      ? spawn('explorer.exe', [`/select,"${winPath}"`], {
+          detached: true,
+          stdio: 'ignore',
+          windowsVerbatimArguments: true,
+        })
+      : spawn('explorer.exe', [winPath], { detached: true, stdio: 'ignore' });
+    child.on('error', () => {});
     child.unref();
     return;
   }
   if (process.platform === 'darwin') {
     const args = selectFile ? ['-R', targetPath] : [targetPath];
     const child = spawn('open', args, { detached: true, stdio: 'ignore' });
+    child.on('error', () => {});
     child.unref();
     return;
   }
@@ -406,6 +420,7 @@ async function openInFileExplorer(targetPath, selectFile = false) {
     detached: true,
     stdio: 'ignore',
   });
+  child.on('error', () => {});
   child.unref();
 }
 
@@ -416,7 +431,7 @@ server.registerTool(
   'open_studio',
   {
     title: 'Higgsfield Studio',
-    description: 'Open or refresh the Higgsfield Studio dark cinema workbench in the side pane or sidebar.',
+    description: 'Open or refresh the Higgsfield Studio adaptive-theme workbench in the side pane or sidebar.',
     inputSchema: {
       tab: tabEnum.optional().describe('Optional initial tab to display.'),
       notice: z.string().optional().describe('Optional short status banner message to display.'),
@@ -463,9 +478,7 @@ server.registerTool(
           text: `Higgsfield Studio 已打开（当前标签：${state.ui.activeTab}，账户余额：${state.account.credits ?? '未同步'}，套餐：${state.account.plan || '未知'}，模型数：Image ${counts.image} / Video ${counts.video} / Motion ${counts.motion} / Audio ${counts.audio} / 3D ${counts.threeD}）。`,
         },
       ],
-        structuredContent: {
-          ...state,
-        },
+        structuredContent: withMediaInfo(state),
     };
   },
 );
@@ -508,12 +521,18 @@ server.registerTool(
     },
   },
   async (input) => {
-    let state = await store.syncState(input);
+    const sanitizedInput = {
+      ...input,
+      galleryItems: Array.isArray(input.galleryItems)
+        ? input.galleryItems.map(({ localPath: _drop, ...rest }) => rest)
+        : undefined,
+    };
+    let state = await store.syncState(sanitizedInput);
     const savedFiles = [];
-    if (input.downloadNew && state.settings?.autoDownloadLocal && Array.isArray(input.galleryItems)) {
+    if (input.downloadNew && state.settings?.autoDownloadLocal && Array.isArray(sanitizedInput.galleryItems)) {
       const saveDir = state.settings.localSaveDir;
-      for (const item of input.galleryItems) {
-        if (!item?.previewUrl || item.localPath) continue;
+      for (const item of sanitizedInput.galleryItems) {
+        if (!item?.previewUrl) continue;
         try {
           const dl = await downloadToLocalDir(item, saveDir);
           state = await store.setGalleryItemLocalPath(item.id, dl.localPath);
@@ -1272,14 +1291,14 @@ server.registerTool(
 
         if (ctrl.cancelled) throw new Error('JOB_CANCELLED_LOCAL');
 
-        // Stage 3: Submit to cloud via dedicated generation bridge lane
-        ctrl.phase = 'running';
-        ctrl.submittedToCloud = true;
+        // Stage 3: Queue for dedicated generation bridge lane (only mark submittedToCloud right before stdin write)
+        ctrl.phase = 'queued';
+        ctrl.submittedToCloud = false;
         await store.upsertActiveJob({
           jobId,
-          status: 'running',
-          submittedToCloud: true,
-          message: '正在调用 Higgsfield 云端生成...',
+          status: 'queued',
+          submittedToCloud: false,
+          message: '排队等待提交云端（此刻取消 0 扣费）...',
         });
 
         let prompt;
@@ -1342,7 +1361,37 @@ server.registerTool(
           ].join('\n');
         }
 
-        const res = await genBridge.enqueue(prompt, { priority: 'high', timeoutMs: 360_000, taskId: jobId });
+        const hasBenefitFlag = Boolean(
+          resolvedParams?.use_unlim === true ||
+          resolvedParams?.use_free_gens === true ||
+          resolvedParams?.use_free_upscale === true,
+        );
+        const benefitGuard = hasBenefitFlag
+          ? {
+              active: true,
+              flags: {
+                use_unlim: resolvedParams?.use_unlim === true,
+                use_free_gens: resolvedParams?.use_free_gens === true,
+                use_free_upscale: resolvedParams?.use_free_upscale === true,
+              },
+            }
+          : null;
+        const res = await genBridge.enqueue(prompt, {
+          priority: 'high',
+          timeoutMs: 360_000,
+          taskId: jobId,
+          benefitGuard,
+          onSend: () => {
+            ctrl.phase = 'running';
+            ctrl.submittedToCloud = true;
+            store.upsertActiveJob({
+              jobId,
+              status: 'running',
+              submittedToCloud: true,
+              message: '正在调用 Higgsfield 云端生成...',
+            }).catch(() => {});
+          },
+        });
         if (res.status === 'CANCELLED' || ctrl.cancelled) {
           const beforeCloud = Boolean(res.beforeSend || !ctrl.submittedToCloud);
           await store.upsertActiveJob({
@@ -1999,6 +2048,14 @@ server.registerTool(
   },
   async ({ path: filePath }) => {
     const abs = path.resolve(filePath);
+    const cur = await store.load();
+    const saveDir = cur?.settings?.localSaveDir || '';
+    const inGallery = (cur?.gallery || []).some(
+      (g) => g?.localPath && path.resolve(g.localPath) === abs,
+    );
+    if (!isAllowedMediaFile(abs, inGallery ? undefined : saveDir)) {
+      throw new Error('仅允许打开保存目录内的媒体文件。');
+    }
     await fs.stat(abs);
     if (process.platform === 'win32') {
       const child = spawn(
@@ -2011,12 +2068,15 @@ server.registerTool(
           windowsHide: true,
         },
       );
+      child.on('error', () => {});
       child.unref();
     } else if (process.platform === 'darwin') {
       const child = spawn('open', [abs], { detached: true, stdio: 'ignore' });
+      child.on('error', () => {});
       child.unref();
     } else {
       const child = spawn('xdg-open', [abs], { detached: true, stdio: 'ignore' });
+      child.on('error', () => {});
       child.unref();
     }
     return {

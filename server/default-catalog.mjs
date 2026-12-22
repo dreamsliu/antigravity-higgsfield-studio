@@ -917,7 +917,7 @@ export const DEFAULT_RECIPES = [
     name: '可绑骨 3D 角色资产 (Meshy 6)',
     description: '生成支持自动骨骼绑定与拓扑控制的游戏/动画角色 3D 模型。',
     tab: 'threeD',
-    model: 'meshy_6_text_to_3d',
+    model: 'meshy_v6_text_to_3d',
     prompt: 'Stylized sci-fi explorer robot mascot with rounded white ceramic armor, glowing lime visor, balanced A-pose for rigging, clean quad-friendly silhouette',
     aspectRatio: 'auto',
     useCase: 'characters',

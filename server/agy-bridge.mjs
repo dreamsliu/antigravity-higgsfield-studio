@@ -9,6 +9,65 @@ const BRIDGE_MODEL = (process.env.HIGGSFIELD_STUDIO_BRIDGE_MODEL || '').trim();
 const MAX_TURNS_BEFORE_RECYCLE = 24;
 const IDLE_SHUTDOWN_MS = 10 * 60 * 1000;
 
+export const ALLOWED_MEDIA_EXTS = new Set([
+  '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg',
+  '.mp4', '.webm', '.mov', '.mkv', '.avi',
+  '.mp3', '.wav', '.m4a', '.ogg', '.flac', '.aac',
+  '.glb', '.gltf', '.obj', '.fbx', '.usdz',
+]);
+
+export function assertSafeHttpUrl(rawUrl, { httpsOnly = false } = {}) {
+  const s = String(rawUrl || '').trim();
+  if (!s || s.startsWith('-')) {
+    throw new Error('Blocked unsafe URL');
+  }
+  let parsed;
+  try {
+    parsed = new URL(s);
+  } catch {
+    throw new Error('Invalid URL');
+  }
+  const proto = parsed.protocol.toLowerCase();
+  if (httpsOnly ? proto !== 'https:' : proto !== 'https:' && proto !== 'http:') {
+    throw new Error(`Disallowed URL scheme: ${proto}`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Disallowed URL credentials');
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host.startsWith('127.') ||
+    host.startsWith('10.') ||
+    host.startsWith('169.254.') ||
+    host.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+    host.startsWith('fe80:') ||
+    host.startsWith('fc') ||
+    host.startsWith('fd')
+  ) {
+    throw new Error(`Disallowed private/loopback host: ${host}`);
+  }
+  return parsed.toString();
+}
+
+export function isAllowedMediaFile(filePath, saveDir) {
+  if (!filePath || typeof filePath !== 'string') return false;
+  const resolved = path.resolve(filePath);
+  const ext = path.extname(resolved).toLowerCase();
+  if (!ALLOWED_MEDIA_EXTS.has(ext)) return false;
+  if (saveDir && typeof saveDir === 'string') {
+    const base = path.resolve(saveDir);
+    const rel = path.relative(base, resolved);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+  }
+  return true;
+}
+
 let cachedProxyUrl = null;
 let cachedProxyAt = 0;
 
@@ -114,7 +173,7 @@ export async function detectSystemProxy() {
 
 const ALLOWED_SETTINGS = JSON.stringify({
   permissions: {
-    allow: ['mcp(higgsfield_mcp/*)', 'mcp(higgsfield-studio_studio/*)'],
+    allow: ['mcp(higgsfield_mcp/*)'],
   },
 });
 
@@ -544,9 +603,11 @@ export class AgyBridge {
 
       let child;
       try {
-        const agyArgs = BRIDGE_MODEL
-          ? ['--model', BRIDGE_MODEL]
-          : ['--effort', 'low'];
+        const agyArgs = [
+          ...(BRIDGE_MODEL ? ['--model', BRIDGE_MODEL] : []),
+          '--effort',
+          'low',
+        ];
         agyArgs.push(
           '--settings',
           ALLOWED_SETTINGS,
@@ -628,6 +689,33 @@ export class AgyBridge {
                 output: su.tool_info?.output,
                 error: su.tool_info?.error || null,
               });
+              // Hard circuit breaker for opted-in free/unlim benefit guards (never allow LLM retry on paid credits)
+              const guard = this.active.benefitGuard;
+              if (guard?.active && /^generate_(image|video|audio|3d|audio_batch|video_batch|image_batch)$/i.test(mcpToolName)) {
+                const callFailed = su.state === 'ERROR' || su.state === 'FAILED' || Boolean(su.tool_info?.error);
+                const paramsObj = (mcpArgs && typeof mcpArgs.params === 'object' && mcpArgs.params) ? mcpArgs.params : mcpArgs;
+                let flagDropped = false;
+                if (guard.flags?.use_unlim && paramsObj?.use_unlim !== true) flagDropped = true;
+                if (guard.flags?.use_free_gens && paramsObj?.use_free_gens !== true) flagDropped = true;
+                if (guard.flags?.use_free_upscale && paramsObj?.use_free_upscale !== true) flagDropped = true;
+                if (callFailed || flagDropped) {
+                  const act = this.active;
+                  this.active = null;
+                  if (act.timer) clearTimeout(act.timer);
+                  const reason = callFailed
+                    ? String(su.tool_info?.error || 'Benefit/free generation rejected by server — stopped before paid fallback')
+                    : 'Benefit guard triggered: opted-in free/unlim flag missing from tool call — aborted before paid fallback';
+                  act.resolve({
+                    status: 'ERROR',
+                    response: '',
+                    error: reason,
+                    toolCalls: act.toolCalls,
+                  });
+                  this._killProc(null);
+                  this._afterTurn();
+                  continue;
+                }
+              }
             }
             continue;
           }
@@ -703,7 +791,7 @@ export class AgyBridge {
     }
   }
 
-  enqueue(prompt, { priority = 'high', timeoutMs = 120_000, taskId } = {}) {
+  enqueue(prompt, { priority = 'high', timeoutMs = 120_000, taskId, onSend, benefitGuard } = {}) {
     if (this.shuttingDown) {
       return Promise.reject(new Error('Bridge is shutting down'));
     }
@@ -715,6 +803,8 @@ export class AgyBridge {
         timeoutMs,
         resolve,
         reject,
+        onSend,
+        benefitGuard: benefitGuard || null,
         toolCalls: [],
         sent: false,
       };
@@ -785,6 +875,7 @@ export class AgyBridge {
     });
     try {
       next.sent = true;
+      try { next.onSend?.(); } catch {}
       this.proc.stdin.write(`${line}\n`);
     } catch (err) {
       this._killProc(err);
@@ -834,16 +925,26 @@ export class AgyBridge {
     if (!uploadUrl || !mediaId) {
       throw new Error(`获取上传地址失败：${String(rawInit || initRes.error).slice(0, 220)}`);
     }
+    const safeUploadUrl = assertSafeHttpUrl(uploadUrl, { httpsOnly: true });
 
-    // Step 2: HTTP PUT via curl (proxy-aware) with Node fetch fallback (read file lazily)
+    // Step 2: HTTP PUT via curl (proxy-aware, streaming -T) with Node fetch fallback
     if (signal?.aborted) throw new Error('JOB_CANCELLED_LOCAL');
     const curlBin = process.platform === 'win32' ? 'curl.exe' : 'curl';
     const proxyUrl = await detectSystemProxy();
     let putOk = false;
     try {
-      const curlArgs = ['-fsSL', '-X', 'PUT', '-H', `Content-Type: ${mime}`, '--data-binary', `@${abs}`, '--connect-timeout', '15', '--max-time', '180'];
+      const curlArgs = [
+        '-fsSL',
+        '--proto', '=https',
+        '--proto-redir', '=https',
+        '-X', 'PUT',
+        '-H', `Content-Type: ${mime}`,
+        '-T', abs,
+        '--connect-timeout', '15',
+        '--max-time', '180',
+      ];
       if (proxyUrl) curlArgs.push('--proxy', proxyUrl);
-      curlArgs.push(uploadUrl);
+      curlArgs.push('--', safeUploadUrl);
       const putRes = await runCaptureQuiet(curlBin, curlArgs, 190_000, signal);
       if (putRes.code === 0) putOk = true;
       else throw new Error(putRes.stderr || `curl exit ${putRes.code}`);
@@ -855,7 +956,7 @@ export class AgyBridge {
       if (signal) signal.addEventListener('abort', onAbort, { once: true });
       const timer = setTimeout(() => controller.abort(), 180_000);
       try {
-        const putResp = await fetch(uploadUrl, {
+        const putResp = await fetch(safeUploadUrl, {
           method: 'PUT',
           headers: { 'Content-Type': mime },
           body: fileBuf,

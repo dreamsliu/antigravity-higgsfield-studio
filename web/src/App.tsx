@@ -62,6 +62,7 @@ const TABS: Array<{ id: StudioTab; label: string; icon: React.ComponentType<{ si
 export const App: React.FC = () => {
   const appRef = useRef<McpApp | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<{ activeTab?: StudioTab; themeMode?: ThemeMode; language?: LanguageMode; tab?: DraftTab; draft?: Partial<TabDraft>; drafts?: Partial<Record<DraftTab, Partial<TabDraft>>> }>({});
   const toastTimerRef = useRef<number | null>(null);
   const quoteTimerRef = useRef<number | null>(null);
   const seenFinishedJobsRef = useRef<Set<string>>(new Set());
@@ -86,6 +87,10 @@ export const App: React.FC = () => {
   const lang = resolveLang(languageMode);
   const tr = useCallback((zh: string, en: string) => (lang === 'en' ? en : zh), [lang]);
   const t = useCallback((text: string) => translateText(text, lang), [lang]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+  }, [lang]);
 
   // Video sub-tab & effects browser state
   const [videoSubTab, setVideoSubTab] = useState<VideoModeTab>('create');
@@ -321,10 +326,20 @@ export const App: React.FC = () => {
   }, []);
 
   const persistDraft = useCallback(
-    (payload: { activeTab?: StudioTab; themeMode?: ThemeMode; tab?: DraftTab; draft?: Partial<TabDraft> }) => {
+    (payload: { activeTab?: StudioTab; themeMode?: ThemeMode; language?: LanguageMode; tab?: DraftTab; draft?: Partial<TabDraft> }) => {
+      const pending = pendingSaveRef.current;
+      if (payload.activeTab !== undefined) pending.activeTab = payload.activeTab;
+      if (payload.themeMode !== undefined) pending.themeMode = payload.themeMode;
+      if (payload.language !== undefined) pending.language = payload.language;
+      if (payload.tab && payload.draft) {
+        pending.tab = payload.tab;
+        pending.draft = { ...(pending.draft || {}), ...payload.draft };
+      }
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = window.setTimeout(() => {
-        appRef.current?.callServerTool({ name: 'app_save_draft', arguments: payload }).catch(() => {});
+        const flush = pendingSaveRef.current;
+        pendingSaveRef.current = {};
+        appRef.current?.callServerTool({ name: 'app_save_draft', arguments: flush }).catch(() => {});
       }, 220);
     },
     [],
@@ -766,7 +781,7 @@ export const App: React.FC = () => {
         },
       });
       const sc = res?.structuredContent as { state?: StudioState } | undefined;
-      if (sc?.state) hydrateState(sc.state);
+      if (sc?.state) hydrateState(sc.state, true);
       showToast('info', `已提交特效「${selectedPreset.name}」`);
     } catch (err) {
       showToast('error', `特效执行失败：${String(err)}`);
@@ -1137,7 +1152,7 @@ export const App: React.FC = () => {
 
         <div className="topbar-right">
           <div className="credits-pill tabular" title={`${tr('最近同步', 'Last sync')}: ${t(formatTimeAgo(state.account.syncedAt))}`}>
-            <Zap size={11} color="var(--accent)" />
+            <Zap size={11} color="var(--accent-text)" />
             <span>{state.account.credits !== null ? state.account.credits.toFixed(2) : '—'}</span>
             {state.account.plan && <span className="plan-tag">{state.account.plan}</span>}
           </div>

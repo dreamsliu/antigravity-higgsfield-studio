@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { detectSystemProxy } from './agy-bridge.mjs';
+import { assertSafeHttpUrl, detectSystemProxy, isAllowedMediaFile } from './agy-bridge.mjs';
 
 const MAX_CACHE_BYTES = 500 * 1024 * 1024; // 500 MB
 const METADATA_PROBE_CAP = 262_144; // 256 KB (enough for ftyp + moov + first keyframe)
@@ -156,6 +156,18 @@ export async function startMediaServer({ store, dataDir }) {
   const posterDir = path.join(dataDir, 'poster_cache');
   await fs.mkdir(cacheDir, { recursive: true });
   await fs.mkdir(posterDir, { recursive: true });
+  // Purge orphaned temp/part files older than 1 hour from prior crashes
+  const staleCutoff = Date.now() - 60 * 60 * 1000;
+  for (const dir of [cacheDir, posterDir]) {
+    try {
+      for (const ent of await fs.readdir(dir, { withFileTypes: true })) {
+        if (!ent.isFile() || (!ent.name.includes('.part') && !ent.name.includes('.tmp-'))) continue;
+        const full = path.join(dir, ent.name);
+        const st = await fs.stat(full).catch(() => null);
+        if (st && st.mtimeMs < staleCutoff) await fs.rm(full, { force: true }).catch(() => {});
+      }
+    } catch {}
+  }
 
   const curlBin = process.platform === 'win32' ? 'curl.exe' : 'curl';
   const ffmpegBin = resolveFfmpegBinary();
@@ -180,13 +192,18 @@ export async function startMediaServer({ store, dataDir }) {
       const cachedPath = path.join(cacheDir, `${safeId(item.id)}${ext}`);
       let inputSrc = '';
       let isRemote = false;
-      if (item.localPath && fsSync.existsSync(item.localPath)) {
+      const saveDir = store.getSnapshot()?.settings?.localSaveDir || '';
+      if (item.localPath && isAllowedMediaFile(item.localPath, saveDir) && fsSync.existsSync(item.localPath)) {
         inputSrc = item.localPath;
       } else if (fsSync.existsSync(cachedPath)) {
         inputSrc = cachedPath;
       } else if (item.previewUrl && /^https?:\/\//i.test(item.previewUrl)) {
-        inputSrc = item.previewUrl;
-        isRemote = true;
+        try {
+          inputSrc = assertSafeHttpUrl(item.previewUrl);
+          isRemote = true;
+        } catch {
+          return null;
+        }
       }
       if (!inputSrc) return null;
 
@@ -260,10 +277,12 @@ export async function startMediaServer({ store, dataDir }) {
     if (inflight) return inflight;
 
     const task = withRemoteSlot(async () => {
+      let safeUrl;
+      try { safeUrl = assertSafeHttpUrl(url); } catch { return { size: 0, contentType: '', at: Date.now() }; }
       const proxyUrl = await detectSystemProxy();
-      const args = ['-fsI', '-L', '--connect-timeout', '10', '--max-time', '15'];
-      if (proxyUrl && !isLoopbackUrl(url)) args.push('--proxy', proxyUrl);
-      args.push(url);
+      const args = ['-fsI', '-L', '--proto', '=https,http', '--proto-redir', '=https', '--connect-timeout', '10', '--max-time', '15'];
+      if (proxyUrl && !isLoopbackUrl(safeUrl)) args.push('--proxy', proxyUrl);
+      args.push('--', safeUrl);
       const { code, out } = await new Promise((resolve) => {
         const child = spawn(curlBin, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
         const dec = new StringDecoder('utf8');
@@ -376,10 +395,12 @@ export async function startMediaServer({ store, dataDir }) {
     }
 
     await withRemoteSlot(async () => {
+      let safeUrl;
+      try { safeUrl = assertSafeHttpUrl(url); } catch { res.statusCode = 400; res.end('unsafe url'); return; }
       const proxyUrl = await detectSystemProxy();
-      const args = ['-fsSL', '--connect-timeout', '10', '--max-time', '25', '-r', `${start}-${end}`];
-      if (proxyUrl && !isLoopbackUrl(url)) args.push('--proxy', proxyUrl);
-      args.push(url);
+      const args = ['-fsSL', '--proto', '=https,http', '--proto-redir', '=https', '--connect-timeout', '10', '--max-time', '25', '-r', `${start}-${end}`];
+      if (proxyUrl && !isLoopbackUrl(safeUrl)) args.push('--proxy', proxyUrl);
+      args.push('--', safeUrl);
 
       await new Promise((resolve) => {
         const child = spawn(curlBin, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
@@ -480,10 +501,12 @@ export async function startMediaServer({ store, dataDir }) {
       }
     };
 
+    let safeDlUrl;
+    try { safeDlUrl = assertSafeHttpUrl(item.previewUrl); } catch (e) { throw new Error('unsafe preview url'); }
     const proxyUrl = await detectSystemProxy();
-    const args = ['-fsSL', '--connect-timeout', '15', '--max-time', '240', '--retry', '2'];
-    if (proxyUrl && !isLoopbackUrl(item.previewUrl)) args.push('--proxy', proxyUrl);
-    args.push(item.previewUrl);
+    const args = ['-fsSL', '--proto', '=https,http', '--proto-redir', '=https', '--connect-timeout', '15', '--max-time', '240', '--retry', '2'];
+    if (proxyUrl && !isLoopbackUrl(safeDlUrl)) args.push('--proxy', proxyUrl);
+    args.push('--', safeDlUrl);
 
     const writeStream = fsSync.createWriteStream(partPath);
     const child = spawn(curlBin, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
@@ -648,6 +671,13 @@ export async function startMediaServer({ store, dataDir }) {
 
   const server = http.createServer(async (req, res) => {
     try {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      const hostHeader = String(req.headers.host || '');
+      if (hostHeader && !/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(hostHeader)) {
+        res.statusCode = 403;
+        res.end('forbidden');
+        return;
+      }
       if (req.method === 'OPTIONS') {
         setCorsHeaders(res);
         res.statusCode = 204;
@@ -707,8 +737,9 @@ export async function startMediaServer({ store, dataDir }) {
         return;
       }
 
-      // 1. User's permanently saved local file (instant 0ms disk stream)
-      if (item.localPath && fsSync.existsSync(item.localPath)) {
+      // 1. User's permanently saved local file (contained in localSaveDir & safe media extension)
+      const saveDir = state.settings?.localSaveDir || '';
+      if (item.localPath && isAllowedMediaFile(item.localPath, saveDir) && fsSync.existsSync(item.localPath)) {
         await serveDiskFile(item.localPath, inferredMime, req, res);
         return;
       }
@@ -785,10 +816,11 @@ export async function startMediaServer({ store, dataDir }) {
       // Playback started, explicit ?cache=1, or non-Range full image/file request
       const dl = await ensureProgressiveDownload(item, ext, totalSize, contentType);
       await serveProgressiveRange(dl, req, res, reqStart, reqEnd, Boolean(range));
-    } catch (err) {
+    } catch {
       if (!res.headersSent) {
         res.statusCode = 500;
-        res.end(String(err?.message || err));
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.end('internal error');
       } else {
         res.end();
       }

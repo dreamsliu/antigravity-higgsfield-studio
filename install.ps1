@@ -1,4 +1,8 @@
 ﻿$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch {}
 
 $Repo = 'dreamsliu/antigravity-higgsfield-studio'
 $FallbackUrl = "https://github.com/$Repo/releases/download/v1.0.0/higgsfield-studio-v1.0.0.zip"
@@ -54,8 +58,9 @@ try {
     }
   }
 
-  $AgyBin = Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe'
-  if (Test-Path $AgyBin) {
+  $AgyCmd = Get-Command agy -ErrorAction SilentlyContinue
+  $AgyBin = if ($AgyCmd) { $AgyCmd.Source } else { Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe' }
+  if ($AgyBin -and (Test-Path $AgyBin)) {
     try { & $AgyBin plugin validate $TargetDir --strict } catch {}
   }
 
