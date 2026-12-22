@@ -35,6 +35,7 @@ A standalone visual **MCP App workbench** for **Higgsfield** inside **Antigravit
 ### Prerequisites
 1. **Antigravity** desktop client installed (with local `agy` CLI available).
 2. Official **Higgsfield** plugin installed and signed in via **Antigravity Plugins Manager**.
+3. *(Optional)* **`ffmpeg`** available on `PATH` — enables instant local first-frame poster thumbnails for gallery videos (gracefully falls back to standard video loading if not installed).
 
 ### Install
 1. Download **`higgsfield-studio-v1.0.0.zip`** from **Releases** (zero dependencies, no `npm install`).

@@ -121,7 +121,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
       return (
         <div className="field-group" key={p.name}>
           <div className="field-label-row">
-            <span>{paramLabel(p.name)}</span>
+            <span>{t(paramLabel(p.name))}</span>
             <span className="field-label-val">{list.length}/10</span>
           </div>
           <div className="palette-swatches">
@@ -175,7 +175,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
       return (
         <div className="field-group" key={p.name}>
           <div className="field-label-row">
-            <span>{paramLabel(p.name)}</span>
+            <span>{t(paramLabel(p.name))}</span>
           </div>
           <div className="media-slot-row">
             <input
@@ -188,7 +188,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
               className="text-input tabular"
               value={val}
               onChange={(e) => onParamChange(p.name, e.target.value.toUpperCase())}
-              placeholder="留空为自动背景"
+              placeholder={t('留空为自动背景')}
             />
             {val && (
               <button type="button" className="icon-btn" onClick={() => onParamChange(p.name, '')}>
@@ -204,7 +204,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
       const checked = Boolean(current);
       return (
         <button type="button" className="toggle-row" key={p.name} onClick={() => onParamChange(p.name, !checked)}>
-          <span>{paramLabel(p.name)}</span>
+          <span>{t(paramLabel(p.name))}</span>
           <span className={`toggle-track ${checked ? 'on' : ''}`}>
             <span className="toggle-thumb" />
           </span>
@@ -217,7 +217,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
         return (
           <div className="field-group" key={p.name}>
             <div className="field-label-row">
-              <span>{paramLabel(p.name)}</span>
+              <span>{t(paramLabel(p.name))}</span>
             </div>
             <div className="pill-grid">
               {p.options.map((opt) => (
@@ -227,7 +227,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
                   className={`seg-pill tabular ${String(current ?? '') === String(opt) ? 'active' : ''}`}
                   onClick={() => onParamChange(p.name, opt)}
                 >
-                  {String(opt) === 'default' ? opt : formatParamOption(p.name, opt)}
+                  {String(opt) === 'default' ? opt : t(formatParamOption(p.name, opt))}
                 </button>
               ))}
             </div>
@@ -237,7 +237,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
       return (
         <div className="field-group" key={p.name}>
           <div className="field-label-row">
-            <span>{paramLabel(p.name)}</span>
+            <span>{t(paramLabel(p.name))}</span>
           </div>
           <select
             className="select-input"
@@ -248,10 +248,10 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
               onParamChange(p.name, match !== undefined ? match : raw);
             }}
           >
-            <option value="">默认 / 不指定</option>
+            <option value="">{t('默认 / 不指定')}</option>
             {p.options.map((opt) => (
               <option key={String(opt)} value={String(opt)}>
-                {formatParamOption(p.name, opt)}
+                {t(formatParamOption(p.name, opt))}
               </option>
             ))}
           </select>
@@ -266,8 +266,8 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
       return (
         <div className="field-group" key={p.name}>
           <div className="field-label-row">
-            <span>{paramLabel(p.name)}</span>
-            <span className="field-label-val tabular">{current === undefined || current === '' ? '默认' : String(current)}</span>
+            <span>{t(paramLabel(p.name))}</span>
+            <span className="field-label-val tabular">{current === undefined || current === '' ? t('默认') : String(current)}</span>
           </div>
           {hasRange ? (
             <div className="range-row">
@@ -295,7 +295,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
               type="number"
               className="text-input tabular"
               value={current === undefined || current === null ? '' : String(current)}
-              placeholder={p.description || '可选'}
+              placeholder={p.description || t('可选')}
               onChange={(e) => onParamChange(p.name, e.target.value === '' ? undefined : Number(e.target.value))}
             />
           )}
@@ -306,13 +306,13 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
     return (
       <div className="field-group" key={p.name}>
         <div className="field-label-row">
-          <span>{paramLabel(p.name)}</span>
+          <span>{t(paramLabel(p.name))}</span>
         </div>
         <input
           type="text"
           className="text-input"
           value={typeof current === 'string' ? current : ''}
-          placeholder={p.description || '可选参数'}
+          placeholder={p.description || t('可选参数')}
           onChange={(e) => onParamChange(p.name, e.target.value)}
         />
       </div>

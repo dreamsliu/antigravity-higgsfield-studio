@@ -293,7 +293,7 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
     pricingHint
       ? pricingHint
       : estimating && !quoteEntry
-        ? '估算中'
+        ? t('估算中')
         : numericCost !== null && numericCost !== undefined
           ? formatCreditNumber(numericCost)
           : safeShortCost || t('估价');
@@ -328,21 +328,21 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
               className={`hf-mode-tab ${videoSubTab === 'create' ? 'active' : ''}`}
               onClick={() => handleModeTabClick('create')}
             >
-              创建视频
+              {t('创建视频')}
             </button>
             <button
               type="button"
               className={`hf-mode-tab ${videoSubTab === 'edit' ? 'active' : ''}`}
               onClick={() => handleModeTabClick('edit')}
             >
-              编辑视频
+              {t('编辑视频')}
             </button>
             <button
               type="button"
               className={`hf-mode-tab ${videoSubTab === 'effects' ? 'active' : ''}`}
               onClick={() => handleModeTabClick('effects')}
             >
-              特效
+              {t('特效')}
             </button>
           </div>
 
@@ -353,14 +353,14 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
                 className={!isExtendMode ? 'active' : ''}
                 onClick={() => handleToggleExtend(false)}
               >
-                全能参考
+                {t('全能参考')}
               </button>
               <button
                 type="button"
                 className={isExtendMode ? 'active' : ''}
                 onClick={() => handleToggleExtend(true)}
               >
-                延长视频
+                {t('延长视频')}
               </button>
             </div>
           )}
@@ -372,14 +372,14 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
                 className={draft.params.extension_mode !== 'backward' ? 'active' : ''}
                 onClick={() => onParamChange('extension_mode', 'forward')}
               >
-                向后续写
+                {t('向后续写')}
               </button>
               <button
                 type="button"
                 className={draft.params.extension_mode === 'backward' ? 'active' : ''}
                 onClick={() => onParamChange('extension_mode', 'backward')}
               >
-                向前续写
+                {t('向前续写')}
               </button>
             </div>
           )}
@@ -402,7 +402,7 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
                     <div style={{ minWidth: 0 }}>
                       <div className="hf-preset-selected-name">{selectedPreset.name}</div>
                       <div className="hf-preset-selected-desc">
-                        {selectedPreset.description || '上传对应素材后点击生成即可套用该特效'}
+                        {selectedPreset.description || t('上传对应素材后点击生成即可套用该特效')}
                       </div>
                     </div>
                   </div>
@@ -413,7 +413,7 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
                       onClick={() => onPickPresetMedia('image', 'image')}
                     >
                       <ImageIcon size={12} />
-                      <span>上传图片 ({(presetInputs.image || []).length})</span>
+                      <span>{t(`上传图片 (${(presetInputs.image || []).length})`)}</span>
                     </button>
                     <button
                       type="button"
@@ -421,7 +421,7 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
                       onClick={() => onPickPresetMedia('video', 'video')}
                     >
                       <Film size={12} />
-                      <span>上传视频 ({(presetInputs.video || []).length})</span>
+                      <span>{t(`上传视频 (${(presetInputs.video || []).length})`)}</span>
                     </button>
                     {Object.entries(presetInputs).map(([k, vals]) =>
                       vals.map((v, i) => (
@@ -582,7 +582,7 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
                               setOpenPopover(null);
                             }}
                           >
-                            <Upload size={11} /> 本地上传
+                            <Upload size={11} /> {t('本地上传')}
                           </button>
                         </div>
                         <select
@@ -592,7 +592,7 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
                         >
                           {selectedModel.mediaRoles.map((r) => (
                             <option key={r} value={r}>
-                              {MEDIA_ROLE_LABELS[r] || r}
+                              {t(MEDIA_ROLE_LABELS[r] || r)}
                             </option>
                           ))}
                         </select>
@@ -709,7 +709,7 @@ export const VideoComposerDock: React.FC<VideoComposerDockProps> = ({
                             setOpenPopover(null);
                           }}
                         >
-                          <RefreshCw size={11} /> 同步
+                          <RefreshCw size={11} /> {t('同步')}
                         </button>
                       </div>
                       <div style={{ position: 'relative' }}>

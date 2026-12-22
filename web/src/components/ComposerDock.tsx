@@ -260,26 +260,26 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
       : pricingHint
         ? pricingHint
         : estimating && !quoteEntry
-          ? '估算中'
+          ? t('估算中')
           : numericCost !== null && numericCost !== undefined
             ? formatCreditNumber(numericCost)
             : safeShortCost || t('估价');
 
   const autoLabel =
     draft.params.background === 'transparent'
-      ? '透明'
+      ? t('透明')
       : draft.params.output_format && draft.params.output_format !== 'png'
         ? String(draft.params.output_format).toUpperCase()
         : draft.useCase && draft.useCase !== 'film_story'
-          ? (USE_CASES.find((u) => u.value === draft.useCase)?.label.split('/')[0].trim() || t('自动'))
+          ? (t(USE_CASES.find((u) => u.value === draft.useCase)?.label.split('/')[0].trim() || '自动') || t('自动'))
           : t('自动');
 
   const aspectBox = getAspectBoxSize(draft.aspectRatio || '16:9');
   const placeholderText =
     tab === 'image'
-      ? '描述你想象中的场景'
+      ? t('描述你想象中的场景')
       : tab === 'motion'
-        ? '可选：补充动作迁移或物体替换说明...'
+        ? t('可选：补充动作迁移或物体替换说明...')
         : t('描述你想生成的 3D 资产...');
 
   return (
@@ -297,7 +297,7 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                 const rawLabel = m.label || m.value.slice(0, 8);
                 const shortLabel = isLocal ? truncateChipLabel(rawLabel, 20) : displayModelName(rawLabel, allModels);
                 return (
-                  <span className={`attach-chip ${isLocal ? 'lime' : ''}`} key={m.id} title={isLocal ? `本地文件（生成时自动上传）：${m.value.slice(6)}` : m.value}>
+                  <span className={`attach-chip ${isLocal ? 'lime' : ''}`} key={m.id} title={isLocal ? t(`本地文件（生成时自动上传）：${m.value.slice(6)}`) : m.value}>
                     {showImg ? (
                       <img
                         src={m.previewUrl}
@@ -312,7 +312,7 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                     ) : (
                       <ImageIcon size={11} />
                     )}
-                    <span>@{idx + 1} {shortLabel}{isLocal ? ' · 本地' : ''}</span>
+                    <span>@{idx + 1} {shortLabel}{isLocal ? ` ${t('· 本地')}` : ''}</span>
                     <button type="button" onClick={() => removeMedia(m.id)} aria-label={t('移除参考')}>×</button>
                   </span>
                 );
@@ -358,7 +358,7 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                   className={`hf-split-half ${openPopover === 'media' ? 'active' : ''}`}
                   disabled={selectedModel.mediaRoles.length === 0}
                   onClick={() => togglePopover('media')}
-                  title={selectedModel.mediaRoles.length > 0 ? '上传本地参考图 / 视频' : '当前模型不支持参考媒体'}
+                  title={selectedModel.mediaRoles.length > 0 ? t('上传本地参考图 / 视频') : t('当前模型不支持参考媒体')}
                 >
                   <Plus size={14} />
                 </button>
@@ -375,7 +375,7 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                           setOpenPopover(null);
                         }}
                       >
-                        <Upload size={11} /> 本地上传
+                        <Upload size={11} /> {t('本地上传')}
                       </button>
                     </div>
                     {selectedModel.mediaDescription && (
@@ -388,7 +388,7 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                     >
                       {selectedModel.mediaRoles.map((r) => (
                         <option key={r} value={r}>
-                          {MEDIA_ROLE_LABELS[r] || r}
+                          {t(MEDIA_ROLE_LABELS[r] || r)}
                         </option>
                       ))}
                     </select>
@@ -413,7 +413,7 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                         disabled={!mediaInput.trim()}
                         onClick={() => addMediaValue(mediaInput)}
                       >
-                        添加
+                        {t('添加')}
                       </button>
                     </div>
                     {draft.medias.length > 0 && (
@@ -486,7 +486,7 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                           insertMention(`@Image${draft.medias.length + 1}`);
                         }}
                       >
-                        <span>+ 引用 {displayModelName(g.model, allModels)} ({g.id.slice(0, 6)})</span>
+                        <span>{t(`+ 引用 ${displayModelName(g.model, allModels)} (${g.id.slice(0, 6)})`)}</span>
                       </button>
                     ))}
                   </div>
@@ -508,7 +508,7 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
               {openPopover === 'model' && (
                 <div className="popover-panel wide">
                   <div className="popover-header">
-                    <span>选择模型 ({filteredModels.length})</span>
+                    <span>{t(`选择模型 (${filteredModels.length})`)}</span>
                     <button
                       type="button"
                       className="icon-btn"
@@ -518,7 +518,7 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                         setOpenPopover(null);
                       }}
                     >
-                      <RefreshCw size={11} /> 同步
+                      <RefreshCw size={11} /> {t('同步')}
                     </button>
                   </div>
                   <div style={{ position: 'relative' }}>
@@ -593,7 +593,7 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                   </button>
                   {openPopover === pid && (
                     <div className="popover-panel" style={{ minWidth: 210 }}>
-                      <div className="popover-header">{paramLabel(p.name)}</div>
+                      <div className="popover-header">{t(paramLabel(p.name))}</div>
                       {renderQuickPopoverBody(p)}
                     </div>
                   )}
@@ -669,7 +669,7 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                       >
                         {USE_CASES.map((u) => (
                           <option key={u.value} value={u.value}>
-                            {u.label}
+                            {t(u.label)}
                           </option>
                         ))}
                       </select>

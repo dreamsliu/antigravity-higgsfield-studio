@@ -361,14 +361,14 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
             textAlign: 'center',
           }}
         >
-          <span>{item.previewUrl ? '预览受限，请点下方打开' : `${item.status || 'completed'} · ${item.id.slice(0, 8)}`}</span>
+          <span>{item.previewUrl ? t('预览受限，请点下方打开') : `${item.status || 'completed'} · ${item.id.slice(0, 8)}`}</span>
           {item.previewUrl && (
             <button
               type="button"
               className="mini-action-btn"
               onClick={() => onOpenExternal(item.previewUrl)}
             >
-              <ExternalLink size={10} /> 在浏览器查看
+              <ExternalLink size={10} /> {t('在浏览器查看')}
             </button>
           )}
         </div>
@@ -441,7 +441,7 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
                     <div className="active-job-title">{j.label}</div>
                     <div className="active-job-msg">{j.message}</div>
                   </div>
-                  <span className="mini-badge lime">{j.status === 'countdown' ? '待提交' : j.status}</span>
+                  <span className="mini-badge lime">{j.status === 'countdown' ? t('待提交') : j.status}</span>
                   {onCancelJob && (
                     <button
                       type="button"
@@ -449,7 +449,7 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
                       onClick={() => onCancelJob(j.jobId)}
                       title={
                         canSafeCancel
-                          ? '尚未提交云端，点击可立即撤销并避免扣费'
+                          ? t('尚未提交云端，点击可立即撤销并避免扣费')
                           : t('仅停止本地等待/下载并释放队列；云端已提交任务无法撤回或退还积分')
                       }
                     >
@@ -516,7 +516,7 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
             ) : presets.length === 0 ? (
               <div className="empty-hero" style={{ minHeight: 240 }}>
                 <div className="empty-hero-title" style={{ fontSize: 16 }}>{t('暂无匹配特效')}</div>
-                <div className="empty-hero-sub">点击右上角「刷新」加载 {presetSource} 特效列表。</div>
+                <div className="empty-hero-sub">{t(`点击右上角「刷新」加载 ${presetSource} 特效列表。`)}</div>
               </div>
             ) : (
               <div className="effects-grid">
@@ -557,14 +557,14 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
                 className={`filter-pill ${scope === 'current' ? 'active' : ''}`}
                 onClick={() => setScope('current')}
               >
-                当前分类
+                {t('当前分类')}
               </button>
               <button
                 type="button"
                 className={`filter-pill ${scope === 'all' ? 'active' : ''}`}
                 onClick={() => setScope('all')}
               >
-                全部作品 ({gallery.length})
+                {t(`全部作品 (${gallery.length})`)}
               </button>
             </div>
             <div style={{ display: 'flex', gap: 4 }}>
@@ -600,7 +600,7 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
           <div className="safe-zone-preview-stage">
             <div className="safe-zone-phone">
               <div className="safe-zone-phone-safe">
-                主视觉安全区<br />避开底部与右侧 UI
+                {t('主视觉安全区')}<br />{t('避开底部与右侧 UI')}
               </div>
               <div className="safe-zone-phone-right" />
               <div className="safe-zone-ui-bottom">{t('遮挡区')}</div>
@@ -663,15 +663,15 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
                     </div>
                     <div className="gallery-actions">
                       <button type="button" className="mini-action-btn" onClick={() => onReuseGalleryItem(item)}>
-                        <RefreshCw size={10} /> 复用
+                        <RefreshCw size={10} /> {t('复用')}
                       </button>
                       {item.type === 'image' && (
                         <button type="button" className="mini-action-btn" onClick={() => onRelayToVideoStartFrame(item)}>
-                          <Film size={10} /> 首帧
+                          <Film size={10} /> {t('首帧')}
                         </button>
                       )}
                       <button type="button" className="mini-action-btn" onClick={() => onAddGalleryAsReference(item)}>
-                        <ImagePlus size={10} /> 参考
+                        <ImagePlus size={10} /> {t('参考')}
                       </button>
                       {item.previewUrl && (
                         item.localPath ? (
@@ -682,9 +682,9 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
                                 className="mini-action-btn"
                                 style={{ marginLeft: 'auto', color: 'var(--accent)' }}
                                 onClick={() => onOpenLocalFile(item.localPath!)}
-                                title={`用系统播放器秒播本地原片：${item.localPath}`}
+                                title={t(`用系统播放器秒播本地原片：${item.localPath}`)}
                               >
-                                <Film size={10} /> 本地播放
+                                <Film size={10} /> {t('本地播放')}
                               </button>
                             )}
                             <button
@@ -692,9 +692,9 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
                               className="mini-action-btn"
                               style={{ marginLeft: item.type === 'video' && onOpenLocalFile ? 0 : 'auto', color: 'var(--success)' }}
                               onClick={() => onOpenFolder(item.localPath, true)}
-                              title={`已保存：${item.localPath}`}
+                              title={t(`已保存：${item.localPath}`)}
                             >
-                              <FolderOpen size={10} /> 已存
+                              <FolderOpen size={10} /> {t('已存')}
                             </button>
                           </>
                         ) : (
@@ -742,7 +742,7 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
             <img src={officialLogoUrl} alt="Higgsfield" className="empty-hero-logo" />
             <h1 className="empty-hero-title">{t(meta.title)}</h1>
             <p className="empty-hero-sub">
-              当前模型：<strong>{modelName}</strong> · {t(meta.hint)}
+              {t('当前模型：')}<strong>{modelName}</strong> · {t(meta.hint)}
             </p>
             {fallbackStarters.length > 0 && (
               <div className="starter-row">
@@ -788,7 +788,7 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
                   style={{ height: 28, padding: '0 10px', color: '#34d399', background: 'rgba(24,24,28,0.85)', borderColor: 'rgba(52,211,153,0.4)' }}
                   onClick={() => onOpenFolder(lightboxItem.localPath, true)}
                 >
-                  <FolderOpen size={12} /> 已存 · 打开
+                  <FolderOpen size={12} /> {t('已存 · 打开')}
                 </button>
               ) : (
                 <button
@@ -808,7 +808,7 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
                   style={{ height: 28, padding: '0 10px', color: '#09090b', background: '#d1fe17', borderColor: '#d1fe17', fontWeight: 600 }}
                   onClick={() => onOpenLocalFile(lightboxItem.localPath!)}
                 >
-                  <Film size={12} /> 系统播放器秒播
+                  <Film size={12} /> {t('系统播放器秒播')}
                 </button>
               )}
               <button
@@ -817,7 +817,7 @@ export const MainCanvas: React.FC<MainCanvasProps> = ({
                 style={{ height: 28, padding: '0 10px', color: '#fafafa', background: 'rgba(24,24,28,0.85)', borderColor: 'rgba(255,255,255,0.2)' }}
                 onClick={() => onOpenExternal(lightboxItem.previewUrl)}
               >
-                <ExternalLink size={12} /> 浏览器打开
+                <ExternalLink size={12} /> {t('浏览器打开')}
               </button>
               <button
                 type="button"

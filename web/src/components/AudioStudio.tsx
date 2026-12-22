@@ -324,7 +324,7 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
   const numericCost = quoteEntry?.numericCost;
   const costText =
     estimating && !quoteEntry
-      ? '估算中'
+      ? t('估算中')
       : numericCost !== null && numericCost !== undefined
         ? formatCreditNumber(numericCost)
         : quoteEntry?.costText
@@ -347,21 +347,21 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
             className={`audio-mode-tab ${subMode === 'tts' ? 'active' : ''}`}
             onClick={() => setSubMode('tts')}
           >
-            文本转语音
+            {t('文本转语音')}
           </button>
           <button
             type="button"
             className={`audio-mode-tab ${subMode === 'voice_change' ? 'active' : ''}`}
             onClick={() => setSubMode('voice_change')}
           >
-            变声
+            {t('变声')}
           </button>
           <button
             type="button"
             className={`audio-mode-tab ${subMode === 'translate' ? 'active' : ''}`}
             onClick={() => setSubMode('translate')}
           >
-            翻译
+            {t('翻译')}
           </button>
           <button
             type="button"
@@ -439,7 +439,7 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
                 />
                 <div className="audio-card-foot">
                   <button type="button" className="audio-stamp-btn" onClick={handleInsertTimestamp}>
-                    <Plus size={11} /> 添加时间戳
+                    <Plus size={11} /> {t('添加时间戳')}
                   </button>
                 </div>
               </div>
@@ -471,7 +471,7 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
                     <div className="audio-select-label">{t('音色（可选）')}</div>
                     <div className="audio-select-value">
                       <Mic size={13} color="var(--text-secondary)" />
-                      <span>{selectedVoiceObj ? selectedVoiceObj.name : (draft.params.voice_id ? String(draft.params.voice_id).slice(0, 12) : '默认 / 自动音色')}</span>
+                      <span>{selectedVoiceObj ? selectedVoiceObj.name : (draft.params.voice_id ? String(draft.params.voice_id).slice(0, 12) : t('默认 / 自动音色'))}</span>
                     </div>
                   </div>
                   <ChevronRight size={15} color="var(--text-tertiary)" />
@@ -517,7 +517,7 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
                 <div className="audio-drop-icons">
                   <span><Video size={15} /></span>
                 </div>
-                <div className="audio-drop-title">{vcVideo ? vcVideo.label : '选择需要变声的源视频'}</div>
+                <div className="audio-drop-title">{vcVideo ? vcVideo.label : t('选择需要变声的源视频')}</div>
                 <div className="audio-drop-sub">{t('保留原始画面与口型节奏，仅替换人声音色')}</div>
               </button>
 
@@ -544,7 +544,7 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
 
               <div className="audio-card-box">
                 <div className="audio-card-head">
-                  <span>目标音色 ({voices.length})</span>
+                  <span>{t(`目标音色 (${voices.length})`)}</span>
                   <button
                     type="button"
                     className="icon-btn"
@@ -592,7 +592,7 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
                   className={trEngine === 'seed_audio_1_5' ? 'active' : ''}
                   onClick={() => setTrEngine('seed_audio_1_5')}
                 >
-                  Seed 1.5 翻译
+                  {t('Seed 1.5 翻译')}
                 </button>
                 <button
                   type="button"
@@ -600,7 +600,7 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
                   className={trEngine === 'audio_dubbing' ? 'active' : ''}
                   onClick={() => setTrEngine('audio_dubbing')}
                 >
-                  ElevenLabs 配音
+                  {t('ElevenLabs 配音')}
                 </button>
               </div>
 
@@ -615,7 +615,7 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
                 <div className="audio-drop-icons">
                   <span>{trEngine === 'seed_audio_1_5' ? <Video size={15} /> : <AudioLines size={15} />}</span>
                 </div>
-                <div className="audio-drop-title">{trMedia ? trMedia.label : '上传待翻译视频或音频'}</div>
+                <div className="audio-drop-title">{trMedia ? trMedia.label : t('上传待翻译视频或音频')}</div>
                 <div className="audio-drop-sub">{t('自动保留背景声并输出目标语言音轨')}</div>
               </button>
 
@@ -643,7 +643,7 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
                           className={`seg-pill ${trEnhance === lv ? 'active' : ''}`}
                           onClick={() => setTrEnhance(lv)}
                         >
-                          {formatParamOption('dialogue_enhancement', lv)}
+                          {t(formatParamOption('dialogue_enhancement', lv))}
                         </button>
                       ))}
                     </div>
@@ -663,7 +663,7 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
                   className={sfxMode === 'generate' ? 'active' : ''}
                   onClick={() => setSfxMode('generate')}
                 >
-                  AI 生成音效
+                  {t('AI 生成音效')}
                 </button>
                 <button
                   type="button"
@@ -671,7 +671,7 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
                   className={sfxMode === 'search' ? 'active' : ''}
                   onClick={() => setSfxMode('search')}
                 >
-                  音效库搜索
+                  {t('音效库搜索')}
                 </button>
               </div>
 
@@ -720,7 +720,7 @@ export const AudioStudio: React.FC<AudioStudioProps> = ({
                     />
                   </div>
                   <div className="helper-note" style={{ marginTop: 6 }}>
-                    支持在线试听（128kbps）与一键下载保存到本地目录。
+                    {t('支持在线试听（128kbps）与一键下载保存到本地目录。')}
                   </div>
                 </div>
               )}

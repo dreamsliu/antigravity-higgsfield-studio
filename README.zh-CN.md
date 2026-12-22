@@ -35,6 +35,7 @@
 ### 前提条件
 1. 已安装 **Antigravity** 桌面客户端（含本机 `agy` CLI）。
 2. 已在 Antigravity 插件市场（**Plugins Manager**）安装官方 **Higgsfield** 插件并完成一次 OAuth 登录。
+3. *（可选）* 系统已安装 **`ffmpeg`**：安装后会启用画廊视频的首帧封面秒开缓存；未安装会自动平滑降级，不影响正常使用。
 
 ### 安装步骤
 1. 前往 **Releases** 页面下载 **`higgsfield-studio-v1.0.0.zip`**（免 `npm install`，解压即用）。
