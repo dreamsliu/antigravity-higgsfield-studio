@@ -84,6 +84,29 @@ export async function detectSystemProxy() {
         }
       }
     } catch {}
+  } else if (process.platform === 'darwin') {
+    try {
+      const { code, stdout } = await runCaptureQuiet('scutil', ['--proxy'], 5000);
+      if (code === 0 && stdout) {
+        const kv = {};
+        for (const line of stdout.split(/\r?\n/)) {
+          const m = line.match(/^\s*([A-Za-z0-9_]+)\s*:\s*(.+?)\s*$/);
+          if (m) kv[m[1]] = m[2];
+        }
+        let detected = null;
+        if (kv.HTTPSEnable === '1' && kv.HTTPSProxy && kv.HTTPSPort) {
+          detected = `http://${kv.HTTPSProxy}:${kv.HTTPSPort}`;
+        } else if (kv.HTTPEnable === '1' && kv.HTTPProxy && kv.HTTPPort) {
+          detected = `http://${kv.HTTPProxy}:${kv.HTTPPort}`;
+        } else if (kv.SOCKSEnable === '1' && kv.SOCKSProxy && kv.SOCKSPort) {
+          detected = `socks5://${kv.SOCKSProxy}:${kv.SOCKSPort}`;
+        }
+        if (detected) {
+          cachedProxyUrl = detected;
+          return cachedProxyUrl;
+        }
+      }
+    } catch {}
   }
   cachedProxyUrl = null;
   return null;
@@ -101,6 +124,12 @@ export function resolveAgyBinary() {
   if (process.platform === 'win32') {
     const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
     candidates.push(path.join(localApp, 'agy', 'bin', 'agy.exe'));
+  } else if (process.platform === 'darwin') {
+    candidates.push(path.join(os.homedir(), '.local', 'bin', 'agy'));
+    candidates.push('/opt/homebrew/bin/agy');
+    candidates.push('/usr/local/bin/agy');
+    candidates.push('/Applications/Antigravity.app/Contents/Resources/app/bin/agy');
+    candidates.push('/Applications/Antigravity.app/Contents/MacOS/agy');
   } else {
     candidates.push(path.join(os.homedir(), '.local', 'bin', 'agy'));
     candidates.push('/usr/local/bin/agy');

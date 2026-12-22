@@ -133,6 +133,23 @@ async function evictCacheIfNeeded(cacheDir, maxBytes = MAX_CACHE_BYTES) {
   } catch {}
 }
 
+function resolveFfmpegBinary() {
+  if (process.env.FFMPEG_PATH && fsSync.existsSync(process.env.FFMPEG_PATH)) {
+    return process.env.FFMPEG_PATH;
+  }
+  if (process.platform === 'win32') return 'ffmpeg.exe';
+  const candidates =
+    process.platform === 'darwin'
+      ? ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg']
+      : ['/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg'];
+  for (const p of candidates) {
+    try {
+      if (fsSync.existsSync(p)) return p;
+    } catch {}
+  }
+  return 'ffmpeg';
+}
+
 export async function startMediaServer({ store, dataDir }) {
   const token = crypto.randomBytes(24).toString('hex');
   const cacheDir = path.join(dataDir, 'media_cache');
@@ -141,7 +158,7 @@ export async function startMediaServer({ store, dataDir }) {
   await fs.mkdir(posterDir, { recursive: true });
 
   const curlBin = process.platform === 'win32' ? 'curl.exe' : 'curl';
-  const ffmpegBin = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+  const ffmpegBin = resolveFfmpegBinary();
   const metaCache = new Map();
   const probeChunkCache = new Map();
   const probeInFlight = new Map();

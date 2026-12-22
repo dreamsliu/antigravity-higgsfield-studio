@@ -324,10 +324,16 @@ async function openNativeFolderPicker(initialDir) {
     return stdout || null;
   }
   if (process.platform === 'darwin') {
-    const { code, stdout } = await runCommandCapture('osascript', [
-      '-e',
-      'POSIX path of (choose folder with prompt "选择 Higgsfield Studio 本地保存文件夹")',
-    ]);
+    const safeInitial =
+      initialDir && typeof initialDir === 'string'
+        ? initialDir.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+        : '';
+    const defaultLoc = safeInitial ? ` default location (POSIX file "${safeInitial}")` : '';
+    const script = [
+      'activate',
+      `POSIX path of (choose folder with prompt "Select Higgsfield Studio local save folder"${defaultLoc})`,
+    ].join('\n');
+    const { code, stdout } = await runCommandCapture('osascript', ['-e', script]);
     return code === 0 && stdout ? stdout.replace(/\/$/, '') : null;
   }
   throw new Error('当前系统暂不支持弹窗选择，请直接输入文件夹路径。');
@@ -365,9 +371,16 @@ async function openNativeMediaPicker(kind = 'auto', multiple = true) {
       : [];
   }
   if (process.platform === 'darwin') {
+    const utiMap = {
+      image: '{"public.image"}',
+      video: '{"public.movie"}',
+      audio: '{"public.audio"}',
+      auto: '{"public.image", "public.movie", "public.audio"}',
+    };
+    const utiClause = `of type ${utiMap[kind] || utiMap.auto}`;
     const script = multiple
-      ? 'set fs to choose file with prompt "选择本地参考媒体" with multiple selections allowed\nset out to ""\nrepeat with f in fs\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out'
-      : 'return POSIX path of (choose file with prompt "选择本地参考媒体")';
+      ? `activate\nset fs to choose file with prompt "Select local reference media" ${utiClause} with multiple selections allowed\nset out to ""\nrepeat with f in fs\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out`
+      : `activate\nreturn POSIX path of (choose file with prompt "Select local reference media" ${utiClause})`;
     const { code, stdout } = await runCommandCapture('osascript', ['-e', script]);
     return code === 0 && stdout
       ? stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
