@@ -9,6 +9,9 @@ import {
 
 const MAX_GALLERY_ITEMS = 60;
 const MAX_RECIPES = 80;
+const MAX_QUOTE_CACHE = 100;
+const MAX_ACTIVE_JOBS = 10;
+const MAX_HIDDEN_IDS = 500;
 
 function nowIso() {
   return new Date().toISOString();
@@ -41,7 +44,8 @@ export function createInitialState() {
     },
     ui: {
       activeTab: 'image',
-      themeMode: 'studio_dark',
+      themeMode: 'auto',
+      language: 'auto',
       drafts: structuredClone(DEFAULT_DRAFT_BY_TAB),
     },
     settings: {
@@ -49,14 +53,53 @@ export function createInitialState() {
       autoDownloadLocal: true,
     },
     quote: null,
+    quoteCache: {},
+    voices: [],
+    favoriteIds: [],
+    hiddenIds: [],
+    activeJobs: [],
     gallery: [],
     recipes: structuredClone(DEFAULT_RECIPES),
     statusBanner: {
       level: 'info',
-      text: '首次使用请点右上角刷新图标同步你的 Higgsfield 账号余额与最新模型库。',
+      text: '首次使用请点右上角刷新图标同步你的 Higgsfield 账号余额、模型与历史作品。',
       updatedAt: nowIso(),
     },
   };
+}
+
+function mergeCatalogList(savedList, defaultList) {
+  if (!Array.isArray(savedList) || savedList.length === 0) return defaultList;
+  const byId = new Set(savedList.map((m) => m?.id).filter(Boolean));
+  const merged = [...savedList];
+  for (const d of defaultList || []) {
+    if (d?.id && !byId.has(d.id)) {
+      merged.push(d);
+      byId.add(d.id);
+    }
+  }
+  return merged;
+}
+
+function mergeRecipesList(savedList, defaultList) {
+  if (!Array.isArray(savedList) || savedList.length === 0) return defaultList;
+  const byId = new Set(savedList.map((r) => r?.id).filter(Boolean));
+  const merged = [...savedList];
+  for (const d of defaultList || []) {
+    if (d?.id && !byId.has(d.id)) {
+      merged.push(d);
+      byId.add(d.id);
+    }
+  }
+  return merged.slice(0, MAX_RECIPES);
+}
+
+function normalizeGalleryLocalPath(item) {
+  if (!item || typeof item !== 'object') return item;
+  if (process.platform === 'win32' && typeof item.localPath === 'string' && item.localPath.includes('\\\\')) {
+    return { ...item, localPath: item.localPath.replace(/(?!^)\\\\+/g, '\\') };
+  }
+  return item;
 }
 
 function mergeWithDefaults(parsed) {
@@ -74,16 +117,27 @@ function mergeWithDefaults(parsed) {
     ...base,
     account: { ...base.account, ...(parsed.account || {}) },
     catalog: {
-      image: Array.isArray(parsed.catalog?.image) && parsed.catalog.image.length ? parsed.catalog.image : base.catalog.image,
-      video: Array.isArray(parsed.catalog?.video) && parsed.catalog.video.length ? parsed.catalog.video : base.catalog.video,
-      motion: Array.isArray(parsed.catalog?.motion) && parsed.catalog.motion.length ? parsed.catalog.motion : base.catalog.motion,
-      audio: Array.isArray(parsed.catalog?.audio) && parsed.catalog.audio.length ? parsed.catalog.audio : base.catalog.audio,
-      threeD: Array.isArray(parsed.catalog?.threeD) && parsed.catalog.threeD.length ? parsed.catalog.threeD : base.catalog.threeD,
+      image: mergeCatalogList(parsed.catalog?.image, base.catalog.image),
+      video: mergeCatalogList(parsed.catalog?.video, base.catalog.video),
+      motion: mergeCatalogList(parsed.catalog?.motion, base.catalog.motion),
+      audio: mergeCatalogList(parsed.catalog?.audio, base.catalog.audio),
+      threeD: mergeCatalogList(parsed.catalog?.threeD, base.catalog.threeD),
       syncedAt: parsed.catalog?.syncedAt ?? null,
     },
     ui: {
       activeTab: parsed.ui?.activeTab || base.ui.activeTab,
-      themeMode: parsed.ui?.themeMode === 'studio_light' ? 'studio_light' : 'studio_dark',
+      themeMode:
+        parsed.ui?.themeMode === 'studio_light' ||
+        parsed.ui?.themeMode === 'studio_dark' ||
+        parsed.ui?.themeMode === 'auto'
+          ? parsed.ui.themeMode
+          : 'auto',
+      language:
+        parsed.ui?.language === 'zh' ||
+        parsed.ui?.language === 'en' ||
+        parsed.ui?.language === 'auto'
+          ? parsed.ui.language
+          : 'auto',
       drafts: mergedDrafts,
     },
     settings: {
@@ -97,8 +151,15 @@ function mergeWithDefaults(parsed) {
           : base.settings.autoDownloadLocal,
     },
     quote: parsed.quote || null,
-    gallery: Array.isArray(parsed.gallery) ? parsed.gallery.slice(0, MAX_GALLERY_ITEMS) : [],
-    recipes: Array.isArray(parsed.recipes) && parsed.recipes.length ? parsed.recipes.slice(0, MAX_RECIPES) : base.recipes,
+    quoteCache: parsed.quoteCache && typeof parsed.quoteCache === 'object' ? parsed.quoteCache : {},
+    voices: Array.isArray(parsed.voices) ? parsed.voices : [],
+    favoriteIds: Array.isArray(parsed.favoriteIds) ? parsed.favoriteIds.filter((x) => typeof x === 'string') : [],
+    hiddenIds: Array.isArray(parsed.hiddenIds) ? parsed.hiddenIds.filter((x) => typeof x === 'string').slice(0, MAX_HIDDEN_IDS) : [],
+    activeJobs: Array.isArray(parsed.activeJobs) ? parsed.activeJobs.slice(0, MAX_ACTIVE_JOBS) : [],
+    gallery: Array.isArray(parsed.gallery)
+      ? parsed.gallery.slice(0, MAX_GALLERY_ITEMS).map(normalizeGalleryLocalPath)
+      : [],
+    recipes: mergeRecipesList(parsed.recipes, base.recipes),
     statusBanner: parsed.statusBanner || base.statusBanner,
   };
 }
@@ -108,17 +169,63 @@ export class StudioStateStore {
     this.dataDir = dataDir;
     this.statePath = path.join(dataDir, 'state.json');
     this.state = null;
+    this.lastMtimeMs = 0;
   }
 
-  async load() {
-    if (this.state) return this.state;
+  async load(force = false) {
+    await fs.mkdir(this.dataDir, { recursive: true });
+    let diskMtime = 0;
     try {
-      await fs.mkdir(this.dataDir, { recursive: true });
-      const raw = await fs.readFile(this.statePath, 'utf8');
-      this.state = mergeWithDefaults(JSON.parse(raw));
+      const st = await fs.stat(this.statePath);
+      diskMtime = st.mtimeMs;
     } catch {
-      this.state = createInitialState();
+      diskMtime = 0;
     }
+
+    if (!force && this.state && diskMtime === this.lastMtimeMs) {
+      return this.state;
+    }
+
+    if (diskMtime > 0) {
+      try {
+        const raw = await fs.readFile(this.statePath, 'utf8');
+        this.state = mergeWithDefaults(JSON.parse(raw));
+        this.lastMtimeMs = diskMtime;
+        // Auto-recover stale activeJobs and purge invalid non-numeric quoteCache entries
+        let dirty = false;
+        const nowMs = Date.now();
+        if (Array.isArray(this.state.activeJobs)) {
+          for (const j of this.state.activeJobs) {
+            if (['countdown', 'queued', 'uploading', 'running', 'downloading'].includes(j.status)) {
+              const updatedMs = Date.parse(j.updatedAt || j.startedAt || '');
+              if (!Number.isFinite(updatedMs) || nowMs - updatedMs > 8 * 60 * 1000) {
+                j.status = 'failed';
+                j.message = '上次任务已超时或中断，请重试或手动点击「保存」';
+                j.updatedAt = nowIso();
+                dirty = true;
+              }
+            }
+          }
+        }
+        if (this.state.quoteCache && typeof this.state.quoteCache === 'object') {
+          for (const [k, v] of Object.entries(this.state.quoteCache)) {
+            if (v && v.numericCost === null && String(v.costText || '').length > 16) {
+              delete this.state.quoteCache[k];
+              dirty = true;
+            }
+          }
+        }
+        if (dirty) {
+          await this.save();
+        }
+        return this.state;
+      } catch {
+        if (this.state) return this.state;
+      }
+    }
+
+    this.state = createInitialState();
+    this.lastMtimeMs = 0;
     return this.state;
   }
 
@@ -133,6 +240,12 @@ export class StudioStateStore {
       await fs.writeFile(this.statePath, payload, 'utf8');
       await fs.rm(tmpPath, { force: true }).catch(() => {});
     }
+    try {
+      const st = await fs.stat(this.statePath);
+      this.lastMtimeMs = st.mtimeMs;
+    } catch {
+      this.lastMtimeMs = Date.now();
+    }
     return this.state;
   }
 
@@ -140,11 +253,14 @@ export class StudioStateStore {
     return this.state;
   }
 
-  async updateDraft({ activeTab, themeMode, tab, draft }) {
+  async updateDraft({ activeTab, themeMode, language, tab, draft }) {
     await this.load();
     if (activeTab) this.state.ui.activeTab = activeTab;
-    if (themeMode === 'studio_dark' || themeMode === 'studio_light') {
+    if (themeMode === 'auto' || themeMode === 'studio_dark' || themeMode === 'studio_light') {
       this.state.ui.themeMode = themeMode;
+    }
+    if (language === 'auto' || language === 'zh' || language === 'en') {
+      this.state.ui.language = language;
     }
     if (tab && draft && typeof draft === 'object' && this.state.ui.drafts[tab]) {
       this.state.ui.drafts[tab] = {
@@ -205,15 +321,39 @@ export class StudioStateStore {
       }
     }
     if (Array.isArray(galleryItems) && galleryItems.length > 0) {
-      const seen = new Set();
-      const merged = [];
-      for (const item of [...galleryItems, ...this.state.gallery]) {
-        if (!item?.id || seen.has(item.id)) continue;
-        seen.add(item.id);
-        merged.push(item);
-        if (merged.length >= MAX_GALLERY_ITEMS) break;
+      const hidden = new Set(Array.isArray(this.state.hiddenIds) ? this.state.hiddenIds : []);
+      const byId = new Map();
+      for (const existing of this.state.gallery || []) {
+        if (existing?.id) byId.set(existing.id, { ...existing });
       }
-      this.state.gallery = merged;
+      for (const incoming of galleryItems) {
+        if (!incoming?.id || hidden.has(incoming.id)) continue;
+        const prev = byId.get(incoming.id);
+        if (prev) {
+          byId.set(incoming.id, {
+            ...prev,
+            type: incoming.type || prev.type,
+            model: incoming.model && incoming.model !== 'auto' ? incoming.model : prev.model || incoming.model || 'auto',
+            status: incoming.status || prev.status || 'completed',
+            prompt: incoming.prompt && incoming.prompt.trim() ? incoming.prompt : (prev.prompt || ''),
+            previewUrl: incoming.previewUrl || prev.previewUrl || '',
+            aspectRatio: incoming.aspectRatio || prev.aspectRatio || '',
+            createdAt: incoming.createdAt || prev.createdAt || '',
+            params: incoming.params && Object.keys(incoming.params).length > 0 ? { ...(prev.params || {}), ...incoming.params } : (prev.params || {}),
+            localPath: incoming.localPath || prev.localPath,
+            source: prev.source || incoming.source || 'official',
+          });
+        } else {
+          byId.set(incoming.id, { ...incoming });
+        }
+      }
+      const merged = Array.from(byId.values());
+      merged.sort((a, b) => {
+        const ta = Date.parse(a.createdAt || '') || 0;
+        const tb = Date.parse(b.createdAt || '') || 0;
+        return tb - ta;
+      });
+      this.state.gallery = merged.slice(0, MAX_GALLERY_ITEMS);
     }
     if (statusBanner?.text) {
       this.state.statusBanner = {
@@ -228,6 +368,71 @@ export class StudioStateStore {
   async clearQuote() {
     await this.load();
     this.state.quote = null;
+    return this.save();
+  }
+
+  async setQuoteCacheEntry(key, entry) {
+    await this.load();
+    if (!this.state.quoteCache || typeof this.state.quoteCache !== 'object') {
+      this.state.quoteCache = {};
+    }
+    this.state.quoteCache[key] = {
+      costText: entry.costText || '',
+      numericCost: typeof entry.numericCost === 'number' && Number.isFinite(entry.numericCost) ? entry.numericCost : null,
+      quoteRef: entry.quoteRef || '',
+      model: entry.model || '',
+      rawText: entry.rawText || '',
+      updatedAt: nowIso(),
+    };
+    const entries = Object.entries(this.state.quoteCache);
+    if (entries.length > MAX_QUOTE_CACHE) {
+      entries.sort((a, b) => String(b[1]?.updatedAt || '').localeCompare(String(a[1]?.updatedAt || '')));
+      this.state.quoteCache = Object.fromEntries(entries.slice(0, MAX_QUOTE_CACHE));
+    }
+    return this.save();
+  }
+
+  async setVoices(voices) {
+    await this.load();
+    if (Array.isArray(voices)) {
+      this.state.voices = voices;
+    }
+    return this.save();
+  }
+
+  async toggleFavorite(id) {
+    await this.load();
+    const cur = new Set(Array.isArray(this.state.favoriteIds) ? this.state.favoriteIds : []);
+    if (cur.has(id)) cur.delete(id);
+    else cur.add(id);
+    this.state.favoriteIds = Array.from(cur);
+    return this.save();
+  }
+
+  async upsertActiveJob(job) {
+    await this.load();
+    const list = Array.isArray(this.state.activeJobs) ? [...this.state.activeJobs] : [];
+    const idx = list.findIndex((j) => j.jobId === job.jobId);
+    const updated = {
+      ...(idx >= 0 ? list[idx] : {}),
+      ...job,
+      updatedAt: nowIso(),
+    };
+    if (idx >= 0) {
+      list[idx] = updated;
+    } else {
+      list.unshift(updated);
+    }
+    this.state.activeJobs = list.slice(0, MAX_ACTIVE_JOBS);
+    return this.save();
+  }
+
+  async pruneFinishedJobs() {
+    await this.load();
+    const list = Array.isArray(this.state.activeJobs) ? this.state.activeJobs : [];
+    this.state.activeJobs = list.filter(
+      (j) => j.status !== 'completed' && j.status !== 'failed' && j.status !== 'cancelled',
+    );
     return this.save();
   }
 
@@ -255,6 +460,15 @@ export class StudioStateStore {
   async deleteGalleryItem(id) {
     await this.load();
     this.state.gallery = this.state.gallery.filter((item) => item.id !== id);
+    const hidden = new Set(Array.isArray(this.state.hiddenIds) ? this.state.hiddenIds : []);
+    if (id) hidden.add(id);
+    this.state.hiddenIds = Array.from(hidden).slice(-MAX_HIDDEN_IDS);
+    return this.save();
+  }
+
+  async restoreHiddenItems() {
+    await this.load();
+    this.state.hiddenIds = [];
     return this.save();
   }
 

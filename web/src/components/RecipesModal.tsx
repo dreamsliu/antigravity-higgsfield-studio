@@ -1,10 +1,21 @@
 import React, { useEffect } from 'react';
 import { Bookmark, Trash2, X } from 'lucide-react';
-import type { RecipeItem } from '../types';
+import type { ModelSchema, RecipeItem } from '../types';
+import { displayModelName } from '../catalog-helpers';
+import { useI18n } from '../i18n';
+
+const TAB_LABELS: Record<string, [string, string]> = {
+  image: ['图像', 'Image'],
+  video: ['视频', 'Video'],
+  motion: ['动作', 'Motion'],
+  audio: ['音频', 'Audio'],
+  threeD: ['3D', '3D'],
+};
 
 interface RecipesModalProps {
   open: boolean;
   recipes: RecipeItem[];
+  allModels?: ModelSchema[];
   onClose: () => void;
   onApply: (recipe: RecipeItem) => void;
   onDelete: (id: string) => void;
@@ -13,10 +24,12 @@ interface RecipesModalProps {
 export const RecipesModal: React.FC<RecipesModalProps> = ({
   open,
   recipes,
+  allModels = [],
   onClose,
   onApply,
   onDelete,
 }) => {
+  const { tr } = useI18n();
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -32,8 +45,8 @@ export const RecipesModal: React.FC<RecipesModalProps> = ({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="drawer-header">
-          <h3>模板库 ({recipes.length})</h3>
-          <button type="button" className="icon-btn square" onClick={onClose} aria-label="关闭">
+          <h3>{tr(`模板库 (${recipes.length})`, `Templates (${recipes.length})`)}</h3>
+          <button type="button" className="icon-btn square" onClick={onClose} aria-label={tr('关闭', 'Close')}>
             <X size={16} />
           </button>
         </div>
@@ -42,10 +55,10 @@ export const RecipesModal: React.FC<RecipesModalProps> = ({
             <article className="recipe-item" key={r.id}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                 <h4>{r.name}</h4>
-                <span className="mini-badge lime">{r.tab}</span>
+                <span className="mini-badge lime">{TAB_LABELS[r.tab] ? tr(TAB_LABELS[r.tab][0], TAB_LABELS[r.tab][1]) : r.tab}</span>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                <span className="mini-badge blue">{r.model}</span>
+                <span className="mini-badge blue">{displayModelName(r.model, allModels)}</span>
                 {r.aspectRatio && <span className="mini-badge tabular">{r.aspectRatio}</span>}
               </div>
               <div className="recipe-item-prompt">{r.prompt || r.description}</div>
@@ -59,10 +72,10 @@ export const RecipesModal: React.FC<RecipesModalProps> = ({
                     onClose();
                   }}
                 >
-                  <Bookmark size={12} /> 套用
+                  <Bookmark size={12} /> {tr('套用', 'Apply')}
                 </button>
                 {!r.isBuiltIn && (
-                  <button type="button" className="icon-btn square" onClick={() => onDelete(r.id)} title="删除模板">
+                  <button type="button" className="icon-btn square" onClick={() => onDelete(r.id)} title={tr('删除模板', 'Delete template')}>
                     <Trash2 size={13} />
                   </button>
                 )}

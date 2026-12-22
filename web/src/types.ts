@@ -1,6 +1,8 @@
-export type StudioTab = 'image' | 'video' | 'motion' | 'audio3d' | 'workbenches' | 'gallery';
+export type StudioTab = 'image' | 'video' | 'motion' | 'audio' | 'threeD' | 'audio3d' | 'workbenches' | 'gallery';
 export type DraftTab = 'image' | 'video' | 'motion' | 'audio' | 'threeD';
-export type ThemeMode = 'studio_dark' | 'studio_light';
+export type ThemeMode = 'auto' | 'studio_dark' | 'studio_light';
+export type LanguageMode = 'auto' | 'zh' | 'en';
+export type ResolvedLang = 'zh' | 'en';
 
 export interface ModelParam {
   name: string;
@@ -78,6 +80,52 @@ export interface QuoteInfo {
   createdAt: string;
 }
 
+export interface QuoteCacheEntry {
+  costText: string;
+  numericCost: number | null;
+  quoteRef: string;
+  model: string;
+  rawText: string;
+  updatedAt: string;
+}
+
+export interface VoiceItem {
+  voice_id: string;
+  voice_type: 'preset' | 'element';
+  name: string;
+  preview_url?: string;
+}
+
+export interface ActiveJob {
+  jobId: string;
+  kind: string;
+  label: string;
+  model: string;
+  status: 'countdown' | 'queued' | 'uploading' | 'running' | 'downloading' | 'completed' | 'failed' | 'cancelled';
+  submittedToCloud?: boolean;
+  message: string;
+  startedAt: string;
+  updatedAt: string;
+  resultIds?: string[];
+}
+
+export interface SfxSearchItem {
+  id: string;
+  title: string;
+  duration: number | null;
+  description: string;
+}
+
+export interface PresetItem {
+  id: string;
+  name: string;
+  description: string;
+  previewUrl: string;
+  source: 'viral' | 'genjutsu' | 'isekai';
+  inputSchema?: Record<string, unknown> | null;
+  costText?: string;
+}
+
 export interface GalleryItem {
   id: string;
   type: 'image' | 'video' | 'audio' | '3d';
@@ -131,10 +179,18 @@ export interface StudioState {
   ui: {
     activeTab: StudioTab;
     themeMode: ThemeMode;
+    language?: LanguageMode;
     drafts: Record<DraftTab, TabDraft>;
   };
   settings: StudioSettings;
   quote: QuoteInfo | null;
+  quoteCache?: Record<string, QuoteCacheEntry>;
+  voices?: VoiceItem[];
+  favoriteIds?: string[];
+  hiddenIds?: string[];
+  activeJobs?: ActiveJob[];
+  mediaBaseUrl?: string;
+  mediaToken?: string;
   gallery: GalleryItem[];
   recipes: RecipeItem[];
   statusBanner: StatusBanner;

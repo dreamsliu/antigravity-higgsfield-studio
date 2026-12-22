@@ -1,62 +1,57 @@
 # Higgsfield Studio for Antigravity
 
-> 一个长在 **Antigravity** 侧边栏里的暗黑影院风 **Higgsfield 独立工作台插件**——**零 API Key、免二次登录**，直接复用你已登录的官方 `higgsfield_mcp` 会话。
+> 一个长在 **Antigravity** 侧边栏里的暗黑影院风 **Higgsfield 独立工作台插件**——**零 API Key、免二次登录、中英双语（自动识别 + 一键切换）**，直接复用你已登录的官方 `higgsfield_mcp` 会话。
 >
-> *A dark cinema MCP App workbench for Antigravity — zero API key, zero re-login, directly reusing your authenticated official `higgsfield_mcp` session.*
+> *A dark cinema MCP App workbench for Antigravity — zero API key, bilingual UI (`EN / 中`), headless dual-channel bridge, and local HTTP Range media proxy, reusing your authenticated official `higgsfield_mcp` session.*
 
 ---
 
-## 核心特性
+## 核心特性 / Features
 
-- **零 API Key 跨 MCP 桥接**：通过 `rules/AGENTS.md` 动作协议（`[HIGGSFIELD_STUDIO_ACTION]`）直接调度你已登录的官方 `higgsfield_mcp`，无需额外申请 Key 或二次授权。
-- **模型与参数实时同步**：不写死模型列表，点击刷新即可调用 `models_explore` 拉取最新 `Image / Video / Audio / 3D` 模型与参数 Schema，动态渲染控制面板。
-- **事前估价 + 免费额度保护**：接入 `estimate_*_cost` 与 `Unlim` / `Free Gens` 权益开关；规则硬约束——**免积分请求被拒时绝不静默改扣付费积分**。
-- **云端 + 本地双保存**：生成结果在保留云端副本的同时自动落盘到你的本地目录（默认 `~/Higgsfield`），支持拉起系统原生文件夹选择器（Windows PowerShell / macOS `osascript`）。
-- **原生多选文件框 + 三步静默上传**：点击输入框左侧 `+` 直接弹出系统原生文件选择框多选图片/视频/音频；估价或生成前自动静默完成 `media_upload → HTTP PUT → media_confirm` 换取 `media_id`。
-- **84 根对称波形条音频页**：按日期分组的横向音频列表，点击波形任意位置拖动跳转进度，单曲互斥播放、播完自动暂停不循环。
-- **影院级灯箱预览**：针对 MCP App 沙箱 `<iframe>` 未开放 `allowfullscreen`（SEP-1865）的限制，隐藏灰色死按钮，内置 `⛶` 影院灯箱放大预览 + 一键「浏览器打开 / 本地文件打开」。
-- **极简纯净版**：画廊仅展示你在 Antigravity 中新创作的内容，不拉取账号历史云端画廊。
-- **极致轻量**：前端由 `vite-plugin-singlefile` 打包成单个 **~608 KB** 的 `dist/index.html`；服务端由 `esbuild` 打包成单文件 `server/bundle.mjs`；Release 安装包 **< 1 MB、零 `node_modules`、免 `npm install`**。
+- **零 API Key · 双通道无头桥接（`AgyBridge`）**：后端静默拉起双 `agy` CLI `stream-json` 通道，直接复用你已登录的官方 `higgsfield_mcp`，不刷屏聊天窗，并支持**云端提交前 0 扣费一键撤回**。
+- **首次打开自动同步 + 登录引导**：打开后若账号尚未同步会自动尝试同步余额、最新模型库、音色与云端画廊；若未检测到官方 `Higgsfield` MCP 登录态，会弹出清晰的中英双语引导横幅。
+- **本地 `127.0.0.1` 流媒体代理（`media-server.mjs`）**：Token 鉴权 + 磁盘缓存 + HTTP Range 分片传输，解决沙箱 `<iframe>` 视频卡顿与无法拖进度条问题。
+- **中英双语全球通用单包（`EN / 中`）**：默认根据系统语言自动切换，顶栏右上角一键在简体中文与 English 间切换并持久化保存。
+- **全套创作工作流**：
+  - **图像 & 视频**：实时动态模型与参数 Schema、`estimate_*_cost` 事前估价、`Unlim / Free Gens` 防误扣保护、导演控制台、`Viral / Genjutsu / Isekai` 特效浏览；
+  - **独立 Audio Studio**：多语种 TTS（Seed Audio 1.5 / Qwen 3.0 / ElevenLabs v4 / Music v2.5）、视频变声、多语言译制、Mirelo SFX 文生音效、Epidemic Sound 音效检索试听下载，以及 **84 根对称波形条列表**；
+  - **原生系统集成**：Windows / macOS 原生文件与文件夹选择框、参考媒体三步静默上传（`media_upload → PUT → media_confirm`）、云端 + 本地双保存（默认 `~/Higgsfield`）、影院级灯箱预览（规避 SEP-1865 `allowfullscreen` 沙箱限制）。
+- **极致轻量分发包**：前端 `vite-plugin-singlefile` + 服务端 `esbuild` 单文件打包，Release 安装包 **< 1 MB、零 `node_modules`、免 `npm install`**。
 
 ---
 
-## 架构一览
+## 架构一览 / Architecture
 
-![Higgsfield Studio — Zero API Key Dual-MCP Architecture](./docs/arch_dual_mcp.jpg)
+![Higgsfield Studio — Zero API Key Headless Bridge Architecture](./docs/arch_dual_mcp.jpg)
 
 | 层级 | 技术栈 | 职责 |
 | :--- | :--- | :--- |
-| **Studio UI** | React 19 + TypeScript + Vite (`vite-plugin-singlefile`) | 渲染暗黑影院工作台（`ui://higgsfield-studio/app.html`，`text/html;profile=mcp-app`） |
-| **Local MCP Server** | Node.js `stdio` (`@modelcontextprotocol/sdk`) | 本地 `state.json` 持久化、系统原生文件/文件夹弹窗、媒体自动下载 |
-| **Action Bridge** | `rules/AGENTS.md` | 解析 `[HIGGSFIELD_STUDIO_ACTION]` 并桥接已登录的官方 `higgsfield_mcp` |
+| **Studio UI** | React 19 + TypeScript + Vite (`vite-plugin-singlefile`) | 单文件暗黑影院工作台（`ui://higgsfield-studio/app.html`，内置 `EN / 中` 双语） |
+| **Local MCP Server** | Node.js `stdio` (`@modelcontextprotocol/sdk`, 26 tools) | 本地 `state.json` 持久化、原生文件/文件夹弹窗、自动下载落盘、任务队列 |
+| **Local Media Proxy** | Node.js HTTP (`127.0.0.1`, Token Auth + Range) | 本地缓存与分片流媒体代理，解决沙箱 iframe 视频/音频流畅播放与拖拽 |
+| **Headless AgyBridge** | Dual `agy` CLI (`stream-json`, `--effort low`) | 后台无打扰直连已登录的官方 `higgsfield_mcp`，免填 API Key、免二次登录 |
 
 ---
 
-## 3 步快速安装（推荐 · 免 `npm install`）
+## 别人装完怎么用？（2 步零 Key 上手）
 
-### 前提条件
-- 已安装 **Antigravity** 桌面客户端；
-- 已安装并登录官方 **Higgsfield** MCP 插件。
+### 前提条件 / Prerequisites
+1. 已安装 **Antigravity** 桌面客户端（需包含本机 `agy` CLI）。
+2. 在 Antigravity 插件市场（**Plugins Manager**）安装官方 **Higgsfield** 插件并完成一次 OAuth 登录。
 
-### 安装步骤
-1. 前往本仓库 **Releases** 页面，下载最新的 `higgsfield-studio-v1.0.0.zip`（**< 1 MB**）。
-2. 解压后，将 `higgsfield-studio` 文件夹放入你的 Antigravity 本地插件目录：
+### 安装步骤 / Install
+1. 前往本仓库 **Releases** 页面，下载最新的 **`higgsfield-studio-v1.0.0.zip`**（**< 1 MB，免 `npm install`**）。
+2. 解压后，将 `higgsfield-studio` 文件夹放进本地插件目录：
    - Windows / macOS：`~/.gemini/config/plugins/higgsfield-studio`
-3. 刷新或重启 Antigravity，在任意对话窗口右侧栏点击 **`+` → `Higgsfield Studio`**，点右上角刷新图标同步账号余额与最新模型库即可使用。
+3. 刷新或重启 Antigravity，打开 **`Higgsfield Studio`**（对话右侧栏 `+` → `Higgsfield Studio`，或左侧全局导航）：
+   - **首次打开会自动同步**你的余额、模型库、音色与云端作品（完全复用你的官方登录态，不会带入任何他人数据）；
+   - 如尚未登录官方插件，顶部会出现引导横幅，登录完点 **「重试同步 / Retry Sync」** 即可。
 
-> **提示**：Antigravity 的右侧辅助面板（`aux_pane`）绑定了当前对话上下文，支持完整的一键同步 / 估价 / 生成闭环；左侧全局入口（`global`）适合浏览配置、管理本地模板与复制指令。
-
----
-
-## Quick Start (English)
-
-1. Ensure **Antigravity** is installed and the official **Higgsfield** MCP plugin is signed in.
-2. Download `higgsfield-studio-v1.0.0.zip` from **Releases** (zero `node_modules`, no `npm install` needed).
-3. Extract the `higgsfield-studio` folder into `~/.gemini/config/plugins/higgsfield-studio`, restart/refresh Antigravity, then open **`+` → `Higgsfield Studio`** in the chat side pane (`aux_pane`) and click the refresh icon.
+> **环境变量（可选）**：如需覆盖后台桥接使用的模型档位，可设置 `HIGGSFIELD_STUDIO_BRIDGE_MODEL`；默认留空以自动使用你本机 Antigravity 的可用默认模型（`--effort low`）。
 
 ---
 
-## 开发者从源码构建
+## 开发者从源码构建 / Build from Source
 
 ```bash
 # 1. 安装依赖
@@ -76,7 +71,7 @@ node scripts/build-release.mjs
 
 本项目为**非官方社区开源插件（Unofficial community plugin）**，与 **Higgsfield.ai** 官方无隶属或背书关系。所有云端模型调用、积分计费与账户权益均由用户自行登录的官方 Higgsfield MCP 服务处理。
 
-`assets/logo.png` 与 `web/src/assets/logo.png` 仅用于直观标识其对接的服务，相关商标及品牌权益归 Higgsfield.ai 所有。
+`assets/logo.png` 与 `web/src/assets/logo.png` 仅用于标识其对接的服务，相关商标及品牌权益归 Higgsfield.ai 所有。
 
 ## License
 

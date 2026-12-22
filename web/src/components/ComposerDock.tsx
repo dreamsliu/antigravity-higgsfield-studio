@@ -1,83 +1,98 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Calculator,
+  AtSign,
+  AudioLines,
+  Box,
   ChevronDown,
-  Lock,
+  ChevronRight,
+  Diamond,
+  Film,
+  Image as ImageIcon,
+  Loader2,
+  Minus,
+  Move,
   Plus,
   RefreshCw,
+  Scan,
   Search,
-  SlidersHorizontal,
+  Settings,
+  Sparkles,
   Trash2,
   Upload,
-  Zap,
 } from 'lucide-react';
 import type {
+  AccountInfo,
   DraftTab,
   GalleryItem,
   MediaSlotItem,
   ModelParam,
   ModelSchema,
-  QuoteInfo,
+  QuoteCacheEntry,
   TabDraft,
 } from '../types';
 import {
   MEDIA_ROLE_LABELS,
+  USE_CASES,
   buildEffectivePrompt,
+  displayModelName,
+  formatCreditNumber,
   getAspectBoxSize,
-  hashParams,
+  isImagePreviewUrl,
   paramLabel,
+  truncateChipLabel,
 } from '../catalog-helpers';
+import { useI18n } from '../i18n';
 
-type PopoverId = null | 'model' | 'aspect' | 'quick1' | 'quick2' | 'media';
+type PopoverId = null | 'model' | 'aspect' | 'quick1' | 'quick2' | 'autoMeta' | 'media' | 'mention';
 
 interface ComposerDockProps {
   tab: DraftTab;
-  audio3dSubTab?: 'audio' | 'threeD';
-  onAudio3dSubTabChange?: (sub: 'audio' | 'threeD') => void;
   models: ModelSchema[];
+  allModels?: ModelSchema[];
+  account?: AccountInfo;
   selectedModel: ModelSchema;
   draft: TabDraft;
-  payload: Record<string, unknown>;
-  quote: QuoteInfo | null;
   gallery: GalleryItem[];
-  canMessage: boolean;
+  quoteEntry: QuoteCacheEntry | null;
+  pricingHint?: string;
+  pricingReason?: string;
+  estimating: boolean;
+  submitting: boolean;
   hasAdvancedActive: boolean;
   onDraftChange: (patch: Partial<TabDraft>) => void;
   onParamChange: (key: string, value: unknown) => void;
   onSyncModels: () => void;
-  onRefreshLocal: () => void;
   onPickLocalMedia: (role: string) => void;
   onOpenAdvanced: () => void;
-  onEstimate: () => void;
-  onGenerate: (useQuoteRef: boolean) => void;
-  onGlobalFallbackAction: (kind: 'estimate' | 'generate') => void;
-  onClearQuote: () => void;
+  onEstimate: (force?: boolean) => void;
+  onGenerate: () => void;
 }
 
 export const ComposerDock: React.FC<ComposerDockProps> = ({
   tab,
-  audio3dSubTab,
-  onAudio3dSubTabChange,
   models,
+  allModels = [],
+  account,
   selectedModel,
   draft,
-  payload,
-  quote,
   gallery,
-  canMessage,
+  quoteEntry,
+  pricingHint,
+  pricingReason,
+  estimating,
+  submitting,
   hasAdvancedActive,
   onDraftChange,
   onParamChange,
   onSyncModels,
-  onRefreshLocal,
   onPickLocalMedia,
   onOpenAdvanced,
   onEstimate,
   onGenerate,
-  onGlobalFallbackAction,
-  onClearQuote,
 }) => {
+  const { t } = useI18n();
   const dockRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [openPopover, setOpenPopover] = useState<PopoverId>(null);
   const [modelSearch, setModelSearch] = useState('');
   const [showCustomId, setShowCustomId] = useState(Boolean(draft.customModelId));
@@ -144,7 +159,6 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
     setOpenPopover(null);
   };
 
-  // Pick 1-2 everyday quick params per mode
   const quickParams = useMemo(() => {
     const find = (names: string[]) =>
       names
@@ -154,25 +168,22 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
     if (tab === 'image') {
       const p = find(['resolution', 'quality']);
       if (p) list.push(p);
-    } else if (tab === 'video') {
-      const d = find(['duration']);
-      const r = find(['resolution']);
-      if (d) list.push(d);
-      if (r) list.push(r);
     } else if (tab === 'motion') {
       const r = find(['resolution']);
       if (r) list.push(r);
-    } else {
-      const p = find(['duration', 'format', 'mode', 'tier']);
+    } else if (tab === 'threeD') {
+      const p = find(['mode', 'tier', 'texture_quality']);
       if (p) list.push(p);
     }
     return list.slice(0, 2);
   }, [tab, selectedModel]);
 
+  const formatParam = selectedModel.parameters.find((p) => p.name === 'output_format');
+  const bgParam = selectedModel.parameters.find((p) => p.name === 'background');
+
   const renderQuickPillValue = (p: ModelParam) => {
     const val = draft.params[p.name] !== undefined ? draft.params[p.name] : p.default;
-    if (val === undefined || val === null || val === '') return '默认';
-    if (p.name === 'duration') return `${val}s`;
+    if (val === undefined || val === null || val === '') return t('默认');
     return String(val).toUpperCase();
   };
 
@@ -191,56 +202,10 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                 setOpenPopover(null);
               }}
             >
-              {String(opt)}
+              {String(opt).toUpperCase()}
             </button>
           ))}
         </div>
-      );
-    }
-    if (p.type === 'number') {
-      const min = p.min ?? 1;
-      const max = p.max ?? 30;
-      const numVal = typeof current === 'number' ? current : (typeof p.default === 'number' ? p.default : min);
-      const presets = p.name === 'duration' ? [4, 5, 8, 10, 15, 30].filter((n) => n >= min && n <= max) : [];
-      return (
-        <>
-          <div className="range-row">
-            <input
-              type="range"
-              className="range-input"
-              min={min}
-              max={max}
-              step={1}
-              value={numVal}
-              onChange={(e) => onParamChange(p.name, Number(e.target.value))}
-            />
-            <input
-              type="number"
-              className="num-input tabular"
-              min={min}
-              max={max}
-              value={numVal}
-              onChange={(e) => onParamChange(p.name, Number(e.target.value))}
-            />
-          </div>
-          {presets.length > 0 && (
-            <div className="pill-grid">
-              {presets.map((n) => (
-                <button
-                  type="button"
-                  key={n}
-                  className={`seg-pill tabular ${numVal === n ? 'active' : ''}`}
-                  onClick={() => {
-                    onParamChange(p.name, n);
-                    setOpenPopover(null);
-                  }}
-                >
-                  {n}s
-                </button>
-              ))}
-            </div>
-          )}
-        </>
       );
     }
     return null;
@@ -264,292 +229,294 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
     onDraftChange({ medias: (draft.medias || []).filter((m) => m.id !== id) });
   };
 
+  const insertMention = (token: string) => {
+    const cur = draft.prompt || '';
+    const next = cur ? `${cur.trimEnd()} ${token} ` : `${token} `;
+    onDraftChange({ prompt: next });
+    setOpenPopover(null);
+    textareaRef.current?.focus();
+  };
+
   const effectivePrompt = buildEffectivePrompt(draft);
   const hasContent = Boolean(effectivePrompt) || draft.medias.length > 0;
-  const currentHash = hashParams(tab, payload);
-  const quoteMatches = Boolean(quote && quote.hash === currentHash);
+  const hasVideoMedia = draft.medias.some((m) => m.role.includes('video'));
+  const hasImageMedia = draft.medias.some((m) => m.role.includes('image'));
+  const needsMotionImage =
+    tab === 'motion' &&
+    selectedModel.mediaRoles.some((r) => r.includes('image')) &&
+    !selectedModel.id.includes('cameo');
+  const motionMissingMedia =
+    tab === 'motion' && (!hasVideoMedia || (needsMotionImage && !hasImageMedia));
+  const canSubmit = hasContent && !motionMissingMedia && !submitting;
+  const ModelIcon = tab === 'image' ? ImageIcon : tab === 'motion' ? Move : tab === 'threeD' ? Box : AudioLines;
+  const numericCost = quoteEntry?.numericCost;
+  const rawCostText = quoteEntry?.costText ? quoteEntry.costText.replace(/\s*积分$/, '') : '';
+  const safeShortCost = rawCostText && rawCostText.length <= 14 ? rawCostText : '';
+  const costDisplay =
+    tab === 'threeD'
+      ? ''
+      : pricingHint
+        ? pricingHint
+        : estimating && !quoteEntry
+          ? '估算中'
+          : numericCost !== null && numericCost !== undefined
+            ? formatCreditNumber(numericCost)
+            : safeShortCost || t('估价');
 
-  const handlePrimaryGenerate = () => {
-    if (!hasContent) return;
-    if (canMessage) {
-      onGenerate(false);
-    } else {
-      onGlobalFallbackAction('generate');
-    }
-  };
+  const autoLabel =
+    draft.params.background === 'transparent'
+      ? '透明'
+      : draft.params.output_format && draft.params.output_format !== 'png'
+        ? String(draft.params.output_format).toUpperCase()
+        : draft.useCase && draft.useCase !== 'film_story'
+          ? (USE_CASES.find((u) => u.value === draft.useCase)?.label.split('/')[0].trim() || t('自动'))
+          : t('自动');
 
-  const handleEstimateClick = () => {
-    if (canMessage) {
-      onEstimate();
-    } else {
-      onGlobalFallbackAction('estimate');
-    }
-  };
-
+  const aspectBox = getAspectBoxSize(draft.aspectRatio || '16:9');
   const placeholderText =
     tab === 'image'
-      ? '描述你想生成的画面... (Ctrl+Enter 生成)'
-      : tab === 'video'
-        ? '描述镜头与动作... (Ctrl+Enter 生成)'
-        : tab === 'motion'
-          ? '可选：补充动作迁移或物体替换说明...'
-          : tab === 'audio'
-            ? '输入配音台词、音乐风格或音效描述...'
-            : '描述你想生成的 3D 资产...';
+      ? '描述你想象中的场景'
+      : tab === 'motion'
+        ? '可选：补充动作迁移或物体替换说明...'
+        : t('描述你想生成的 3D 资产...');
 
   return (
     <div className="composer-dock-wrap">
-      <div className="composer-card" ref={dockRef}>
-        {/* Optional Quote Strip (only when quote exists) */}
-        {quote && (
-          <div className="quote-inline">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <Lock size={12} color="var(--accent)" />
-              <strong className="tabular">{quote.costText || '已获取报价'}</strong>
-              <span style={{ color: 'var(--text-secondary)' }}>
-                {quoteMatches ? '· 与当前参数一致' : '· 参数已变动，建议重估'}
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {quoteMatches && quote.quoteRef && canMessage && (
-                <button
-                  type="button"
-                  className="btn-primary"
-                  style={{ height: 24, padding: '0 10px', fontSize: 11 }}
-                  onClick={() => onGenerate(true)}
-                >
-                  <Zap size={11} /> 按报价生成
-                </button>
-              )}
-              <button
-                type="button"
-                className="toast-close"
-                onClick={onClearQuote}
-                title="清除报价"
-              >
-                ×
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Attached Media / Director Tokens (only shown when present) */}
-        {(draft.medias.length > 0 || draft.directorTokens.length > 0) && (
-          <div className="composer-attachments">
-            {draft.medias.map((m) => {
-              const isLocal = m.value.startsWith('local:');
-              return (
-                <span className={`attach-chip ${isLocal ? 'lime' : ''}`} key={m.id} title={isLocal ? `本地文件（生成时自动上传）：${m.value.slice(6)}` : m.value}>
-                  <span>{m.role.replace('_references', '')}: {m.label || m.value.slice(0, 8)}{isLocal ? ' (本地)' : ''}</span>
-                  <button type="button" onClick={() => removeMedia(m.id)} aria-label="移除参考">
+      <div className="hf-composer-card" ref={dockRef}>
+        <div className="hf-composer-left">
+          {/* Attached chips (compact, only when present) */}
+          {(draft.medias.length > 0 || draft.directorTokens.length > 0) && (
+            <div className="composer-attachments">
+              {draft.medias.map((m, idx) => {
+                const isLocal = m.value.startsWith('local:');
+                const isVideo = m.role.includes('video');
+                const isAudio = m.role.includes('audio');
+                const showImg = isImagePreviewUrl(m.previewUrl, m.role);
+                const rawLabel = m.label || m.value.slice(0, 8);
+                const shortLabel = isLocal ? truncateChipLabel(rawLabel, 20) : displayModelName(rawLabel, allModels);
+                return (
+                  <span className={`attach-chip ${isLocal ? 'lime' : ''}`} key={m.id} title={isLocal ? `本地文件（生成时自动上传）：${m.value.slice(6)}` : m.value}>
+                    {showImg ? (
+                      <img
+                        src={m.previewUrl}
+                        alt=""
+                        className="attach-thumb"
+                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                      />
+                    ) : isVideo ? (
+                      <Film size={11} />
+                    ) : isAudio ? (
+                      <AudioLines size={11} />
+                    ) : (
+                      <ImageIcon size={11} />
+                    )}
+                    <span>@{idx + 1} {shortLabel}{isLocal ? ' · 本地' : ''}</span>
+                    <button type="button" onClick={() => removeMedia(m.id)} aria-label={t('移除参考')}>×</button>
+                  </span>
+                );
+              })}
+              {draft.directorTokens.map((tok) => (
+                <span className="attach-chip lime" key={tok}>
+                  <span>{tok}</span>
+                  <button
+                    type="button"
+                    onClick={() => onDraftChange({ directorTokens: draft.directorTokens.filter((x) => x !== tok) })}
+                    aria-label={t('移除导演词')}
+                  >
                     ×
                   </button>
                 </span>
-              );
-            })}
-            {draft.directorTokens.map((t) => (
-              <span className="attach-chip lime" key={t}>
-                <span>{t}</span>
-                <button
-                  type="button"
-                  onClick={() => onDraftChange({ directorTokens: draft.directorTokens.filter((x) => x !== t) })}
-                  aria-label="移除导演词"
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
+              ))}
+            </div>
+          )}
 
-        {/* Main Row: + | Textarea | Estimate | Generate */}
-        <div className="composer-main-row">
-          <div className="popover-anchor">
-            <button
-              type="button"
-              className={`plus-btn ${openPopover === 'media' ? 'active' : ''}`}
-              disabled={selectedModel.mediaRoles.length === 0}
-              onClick={() => togglePopover('media')}
-              title={
-                selectedModel.mediaRoles.length > 0
-                  ? '添加参考图 / 首尾帧 / 驱动视频'
-                  : '当前模型不支持参考媒体'
-              }
-            >
-              <Plus size={16} />
-            </button>
-
-            {openPopover === 'media' && (
-              <div className="popover-panel wide">
-                <div className="popover-header">
-                  <span>参考媒体</span>
-                  <button
-                    type="button"
-                    className="icon-btn accent-outline"
-                    style={{ height: 24, padding: '0 8px', fontSize: 11 }}
-                    onClick={() => {
-                      onPickLocalMedia(mediaRole);
-                      setOpenPopover(null);
-                    }}
-                  >
-                    <Upload size={11} /> 本地上传
-                  </button>
-                </div>
-                {selectedModel.mediaDescription && (
-                  <div className="helper-note">{selectedModel.mediaDescription}</div>
-                )}
-                <select
-                  className="select-input"
-                  value={mediaRole}
-                  onChange={(e) => setMediaRole(e.target.value)}
-                >
-                  {selectedModel.mediaRoles.map((r) => (
-                    <option key={r} value={r}>
-                      {MEDIA_ROLE_LABELS[r] || r}
-                    </option>
-                  ))}
-                </select>
-                <div className="media-slot-row">
-                  <input
-                    className="text-input"
-                    style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}
-                    value={mediaInput}
-                    onChange={(e) => setMediaInput(e.target.value)}
-                    placeholder="粘贴 media_id 或 job_id"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && mediaInput.trim()) {
-                        e.preventDefault();
-                        addMediaValue(mediaInput);
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="icon-btn bordered"
-                    style={{ height: 30 }}
-                    disabled={!mediaInput.trim()}
-                    onClick={() => addMediaValue(mediaInput)}
-                  >
-                    添加
-                  </button>
-                </div>
-                {draft.medias.length > 0 && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    {draft.medias.map((m) => (
-                      <div className="media-slot-row" key={m.id} style={{ justifyContent: 'space-between', fontSize: 11 }}>
-                        <span style={{ color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {m.role} · {m.label || m.value}
-                        </span>
-                        <button type="button" className="icon-btn square" style={{ height: 22, width: 22 }} onClick={() => removeMedia(m.id)}>
-                          <Trash2 size={11} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {gallery.length > 0 && (
-                  <div>
-                    <div className="chip-group-label">从画廊快选</div>
-                    <div className="pill-grid">
-                      {gallery.slice(0, 4).map((g) => (
-                        <button
-                          type="button"
-                          key={g.id}
-                          className="director-chip"
-                          onClick={() => addMediaValue(g.id, g.model, g.previewUrl)}
-                        >
-                          + {g.model} ({g.id.slice(0, 6)})
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
+          {/* Prompt area */}
           <textarea
-            className="composer-textarea"
-            rows={1}
+            ref={textareaRef}
+            className="hf-composer-textarea"
+            rows={2}
             value={draft.prompt}
             onChange={(e) => onDraftChange({ prompt: e.target.value })}
             placeholder={placeholderText}
             onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && hasContent) {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && hasContent && !submitting) {
                 e.preventDefault();
-                handlePrimaryGenerate();
+                onGenerate();
               }
             }}
           />
 
-          <div className="composer-submit-group">
-            {tab !== 'threeD' && (
-              <button
-                type="button"
-                className="icon-btn bordered"
-                style={{ height: 34 }}
-                onClick={handleEstimateClick}
-                title={canMessage ? '0 消耗估算精确积分' : '复制估价指令（或在对话右侧打开直连估算）'}
-              >
-                <Calculator size={13} />
-                <span>估价</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={!hasContent}
-              onClick={handlePrimaryGenerate}
-              title={canMessage ? '提交生成任务' : '复制生成指令（粘贴到任意对话即可运行，或在右侧侧栏打开一键直出）'}
-            >
-              <Zap size={13} />
-              <span>生成</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Bottom Compact Pill Row (4–5 everyday items only) */}
-        <div className="composer-pills-row">
-          <div className="pill-cluster">
-            {audio3dSubTab && onAudio3dSubTabChange && (
-              <button
-                type="button"
-                className="param-pill"
-                onClick={() => onAudio3dSubTabChange(audio3dSubTab === 'audio' ? 'threeD' : 'audio')}
-                title="切换音频 / 3D"
-              >
-                <strong>{audio3dSubTab === 'audio' ? '音频' : '3D'}</strong>
-                <ChevronDown size={11} />
-              </button>
-            )}
+          {/* Official-style bottom pill row */}
+          <div className="hf-pill-row">
+            {/* [ + | @ ] split pill */}
+            <div className="hf-split-pill">
+              <div className="popover-anchor">
+                <button
+                  type="button"
+                  className={`hf-split-half ${openPopover === 'media' ? 'active' : ''}`}
+                  disabled={selectedModel.mediaRoles.length === 0}
+                  onClick={() => togglePopover('media')}
+                  title={selectedModel.mediaRoles.length > 0 ? '上传本地参考图 / 视频' : '当前模型不支持参考媒体'}
+                >
+                  <Plus size={14} />
+                </button>
+                {openPopover === 'media' && (
+                  <div className="popover-panel wide">
+                    <div className="popover-header">
+                      <span>{t('参考媒体')}</span>
+                      <button
+                        type="button"
+                        className="icon-btn accent-outline"
+                        style={{ height: 24, padding: '0 8px', fontSize: 11 }}
+                        onClick={() => {
+                          onPickLocalMedia(mediaRole);
+                          setOpenPopover(null);
+                        }}
+                      >
+                        <Upload size={11} /> 本地上传
+                      </button>
+                    </div>
+                    {selectedModel.mediaDescription && (
+                      <div className="helper-note">{selectedModel.mediaDescription}</div>
+                    )}
+                    <select
+                      className="select-input"
+                      value={mediaRole}
+                      onChange={(e) => setMediaRole(e.target.value)}
+                    >
+                      {selectedModel.mediaRoles.map((r) => (
+                        <option key={r} value={r}>
+                          {MEDIA_ROLE_LABELS[r] || r}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="media-slot-row">
+                      <input
+                        className="text-input"
+                        style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}
+                        value={mediaInput}
+                        onChange={(e) => setMediaInput(e.target.value)}
+                        placeholder={t('粘贴 media_id 或 job_id')}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && mediaInput.trim()) {
+                            e.preventDefault();
+                            addMediaValue(mediaInput);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="icon-btn bordered"
+                        style={{ height: 30 }}
+                        disabled={!mediaInput.trim()}
+                        onClick={() => addMediaValue(mediaInput)}
+                      >
+                        添加
+                      </button>
+                    </div>
+                    {draft.medias.length > 0 && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        {draft.medias.map((m) => (
+                          <div className="media-slot-row" key={m.id} style={{ justifyContent: 'space-between', fontSize: 11 }}>
+                            <span style={{ color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {m.role} · {m.label || m.value}
+                            </span>
+                            <button type="button" className="icon-btn square" style={{ height: 22, width: 22 }} onClick={() => removeMedia(m.id)}>
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {gallery.length > 0 && (
+                      <div>
+                        <div className="chip-group-label">{t('从画廊快选')}</div>
+                        <div className="pill-grid">
+                          {gallery.slice(0, 6).map((g) => (
+                            <button
+                              type="button"
+                              key={g.id}
+                              className="director-chip"
+                              onClick={() => addMediaValue(g.id, displayModelName(g.model, allModels), g.type === 'image' ? g.previewUrl : undefined)}
+                            >
+                              + {displayModelName(g.model, allModels)} ({g.id.slice(0, 5)})
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+              <span className="hf-split-divider" />
+              <div className="popover-anchor">
+                <button
+                  type="button"
+                  className={`hf-split-half ${openPopover === 'mention' ? 'active' : ''}`}
+                  onClick={() => togglePopover('mention')}
+                  title={t('快速 @ 引用已附加素材或画廊作品')}
+                >
+                  <AtSign size={13} />
+                </button>
+                {openPopover === 'mention' && (
+                  <div className="popover-panel" style={{ minWidth: 220 }}>
+                    <div className="popover-header">{t('@ 引用参考素材')}</div>
+                    {draft.medias.length === 0 && gallery.length === 0 && (
+                      <div className="helper-note">{t('暂无素材，请先点 + 上传参考文件。')}</div>
+                    )}
+                    {draft.medias.map((m, idx) => (
+                      <button
+                        type="button"
+                        key={m.id}
+                        className="model-row-btn"
+                        onClick={() => insertMention(`@Image${idx + 1}`)}
+                      >
+                        <span>@Image{idx + 1} · {m.label || m.value.slice(0, 10)}</span>
+                      </button>
+                    ))}
+                    {gallery.slice(0, 4).map((g) => (
+                      <button
+                        type="button"
+                        key={g.id}
+                        className="model-row-btn"
+                        onClick={() => {
+                          addMediaValue(g.id, displayModelName(g.model, allModels), g.type === 'image' ? g.previewUrl : undefined);
+                          insertMention(`@Image${draft.medias.length + 1}`);
+                        }}
+                      >
+                        <span>+ 引用 {displayModelName(g.model, allModels)} ({g.id.slice(0, 6)})</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
 
             {/* Model Pill */}
             <div className="popover-anchor">
               <button
                 type="button"
-                className={`param-pill ${openPopover === 'model' ? 'active' : ''}`}
+                className={`hf-pill hf-pill-model ${openPopover === 'model' ? 'active' : ''}`}
                 onClick={() => togglePopover('model')}
               >
-                <strong>{selectedModel.name}</strong>
-                {selectedModel.supportsUnlim && <span className="mini-badge lime">UNLIM</span>}
-                <ChevronDown size={11} />
+                <ModelIcon size={13} className="hf-model-wave" />
+                <strong>{selectedModel.name.replace(/\s*\(智能路由\)/, '')}</strong>
+                <ChevronRight size={13} className="hf-pill-chevron" />
               </button>
-
               {openPopover === 'model' && (
                 <div className="popover-panel wide">
                   <div className="popover-header">
-                    <span>选择模型 ({models.length})</span>
+                    <span>选择模型 ({filteredModels.length})</span>
                     <button
                       type="button"
                       className="icon-btn"
                       style={{ height: 24, fontSize: 11 }}
                       onClick={() => {
-                        if (canMessage) onSyncModels();
-                        else onRefreshLocal();
+                        onSyncModels();
                         setOpenPopover(null);
                       }}
                     >
-                      <RefreshCw size={11} /> {canMessage ? '同步' : '刷新'}
+                      <RefreshCw size={11} /> 同步
                     </button>
                   </div>
                   <div style={{ position: 'relative' }}>
@@ -559,7 +526,7 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                       style={{ paddingLeft: 26 }}
                       value={modelSearch}
                       onChange={(e) => setModelSearch(e.target.value)}
-                      placeholder="搜索模型或厂商..."
+                      placeholder={t('搜索模型或厂商...')}
                       autoFocus
                     />
                   </div>
@@ -578,8 +545,8 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                             <div className="model-row-meta">{m.provider}</div>
                           </div>
                           <div style={{ display: 'flex', gap: 3, flexShrink: 0 }}>
-                            {m.supportsUnlim && <span className="mini-badge lime">UNLIM</span>}
-                            {m.supportsFreeGens && <span className="mini-badge green">FREE</span>}
+                            {m.supportsUnlim && account?.unlimAvailable && <span className="mini-badge lime">UNLIM</span>}
+                            {m.supportsFreeGens && (account?.freeGens?.length || 0) > 0 && <span className="mini-badge green">FREE</span>}
                             {m.tags?.includes('8k') && <span className="mini-badge blue">8K</span>}
                             {m.tags?.includes('4k') && !m.tags?.includes('8k') && <span className="mini-badge blue">4K</span>}
                           </div>
@@ -593,7 +560,7 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                     style={{ height: 26, fontSize: 11, justifyContent: 'space-between' }}
                     onClick={() => setShowCustomId((v) => !v)}
                   >
-                    <span>手动输入 Model ID</span>
+                    <span>{t('手动输入 Model ID')}</span>
                     <ChevronDown size={11} />
                   </button>
                   {showCustomId && (
@@ -602,27 +569,56 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
                       style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}
                       value={draft.customModelId}
                       onChange={(e) => onDraftChange({ customModelId: e.target.value })}
-                      placeholder="如 kling_4_0"
+                      placeholder={t('如 kling_4_0')}
                     />
                   )}
                 </div>
               )}
             </div>
 
+            {/* Quality / Resolution Pill */}
+            {quickParams.map((p, idx) => {
+              const pid: PopoverId = idx === 0 ? 'quick1' : 'quick2';
+              return (
+                <div className="popover-anchor" key={p.name}>
+                  <button
+                    type="button"
+                    className={`hf-pill tabular ${openPopover === pid ? 'active' : ''}`}
+                    onClick={() => togglePopover(pid)}
+                  >
+                    <Diamond size={12} />
+                    <span>{renderQuickPillValue(p)}</span>
+                  </button>
+                  {openPopover === pid && (
+                    <div className="popover-panel" style={{ minWidth: 210 }}>
+                      <div className="popover-header">{paramLabel(p.name)}</div>
+                      {renderQuickPopoverBody(p)}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
             {/* Aspect Ratio Pill */}
             {selectedModel.aspectRatios.length > 0 && (
               <div className="popover-anchor">
                 <button
                   type="button"
-                  className={`param-pill tabular ${openPopover === 'aspect' ? 'active' : ''}`}
+                  className={`hf-pill tabular ${openPopover === 'aspect' ? 'active' : ''}`}
                   onClick={() => togglePopover('aspect')}
                 >
-                  <strong>{draft.aspectRatio}</strong>
-                  <ChevronDown size={11} />
+                  <span
+                    className="hf-aspect-mini"
+                    style={{
+                      width: Math.max(8, Math.round(aspectBox.w * 0.65)),
+                      height: Math.max(6, Math.round(aspectBox.h * 0.65)),
+                    }}
+                  />
+                  <span>{draft.aspectRatio}</span>
                 </button>
                 {openPopover === 'aspect' && (
                   <div className="popover-panel" style={{ minWidth: 260 }}>
-                    <div className="popover-header">画幅比例</div>
+                    <div className="popover-header">{t('画幅比例')}</div>
                     <div className="aspect-grid">
                       {selectedModel.aspectRatios.slice(0, 12).map((r) => {
                         const box = getAspectBoxSize(r);
@@ -647,42 +643,151 @@ export const ComposerDock: React.FC<ComposerDockProps> = ({
               </div>
             )}
 
-            {/* 1–2 Quick Param Pills */}
-            {quickParams.map((p, idx) => {
-              const pid: PopoverId = idx === 0 ? 'quick1' : 'quick2';
-              return (
-                <div className="popover-anchor" key={p.name}>
-                  <button
-                    type="button"
-                    className={`param-pill tabular ${openPopover === pid ? 'active' : ''}`}
-                    onClick={() => togglePopover(pid)}
-                  >
-                    <strong>{renderQuickPillValue(p)}</strong>
-                    <ChevronDown size={11} />
-                  </button>
-                  {openPopover === pid && (
-                    <div className="popover-panel" style={{ minWidth: 220 }}>
-                      <div className="popover-header">{paramLabel(p.name)}</div>
-                      {renderQuickPopoverBody(p)}
+            {/* Auto / Use Case / Format / Background Pill (Image mode) */}
+            {tab === 'image' && (
+              <div className="popover-anchor">
+                <button
+                  type="button"
+                  className={`hf-pill ${openPopover === 'autoMeta' ? 'active' : ''}`}
+                  onClick={() => togglePopover('autoMeta')}
+                  title={t('切换场景、输出格式与透明背景')}
+                >
+                  <Scan size={12} />
+                  <span>{autoLabel}</span>
+                </button>
+                {openPopover === 'autoMeta' && (
+                  <div className="popover-panel wide" style={{ minWidth: 260 }}>
+                    <div className="popover-header">{t('场景与输出设置')}</div>
+                    <div className="field-group">
+                      <span className="chip-group-label">{t('场景路由')}</span>
+                      <select
+                        className="select-input"
+                        value={draft.useCase}
+                        onChange={(e) => onDraftChange({ useCase: e.target.value })}
+                      >
+                        {USE_CASES.map((u) => (
+                          <option key={u.value} value={u.value}>
+                            {u.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                    {formatParam?.options && (
+                      <div className="field-group">
+                        <span className="chip-group-label">{t('输出格式')}</span>
+                        <div className="pill-grid">
+                          {formatParam.options.map((opt) => (
+                            <button
+                              type="button"
+                              key={String(opt)}
+                              className={`seg-pill tabular ${String(draft.params.output_format ?? formatParam.default ?? '') === String(opt) ? 'active' : ''}`}
+                              onClick={() => onParamChange('output_format', opt)}
+                            >
+                              {String(opt).toUpperCase()}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {bgParam?.options && (
+                      <div className="field-group">
+                        <span className="chip-group-label">{t('背景')}</span>
+                        <div className="pill-grid">
+                          {bgParam.options.map((opt) => (
+                            <button
+                              type="button"
+                              key={String(opt)}
+                              className={`seg-pill ${String(draft.params.background ?? bgParam.default ?? '') === String(opt) ? 'active' : ''}`}
+                              onClick={() => onParamChange('background', opt)}
+                            >
+                              {opt === 'transparent' ? '透明底' : opt === 'opaque' ? '不透明' : t('自动')}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
-          {/* Right side: Advanced Settings trigger */}
-          <button
-            type="button"
-            className="param-pill"
-            onClick={onOpenAdvanced}
-            title="打开完整参数、导演词、权益开关与模板保存"
-          >
-            <SlidersHorizontal size={12} />
-            <span>高级</span>
-            {hasAdvancedActive && <span className="dot-indicator" />}
-          </button>
+            {/* Batch Stepper (- 1/4 +) */}
+            {tab === 'image' && (
+              <div className="hf-stepper tabular" title={t('单次生成变体数量')}>
+                <button
+                  type="button"
+                  disabled={draft.count <= 1}
+                  onClick={() => onDraftChange({ count: Math.max(1, draft.count - 1) })}
+                  aria-label={t('减少数量')}
+                >
+                  <Minus size={12} />
+                </button>
+                <span>
+                  <strong>{draft.count}</strong>/4
+                </span>
+                <button
+                  type="button"
+                  disabled={draft.count >= 4}
+                  onClick={() => onDraftChange({ count: Math.min(4, draft.count + 1) })}
+                  aria-label={t('增加数量')}
+                >
+                  <Plus size={12} />
+                </button>
+              </div>
+            )}
+
+            {/* Compact Advanced Trigger */}
+            <button
+              type="button"
+              className={`hf-pill-icon ${hasAdvancedActive ? 'active' : ''}`}
+              onClick={onOpenAdvanced}
+              title={t('高级设置（完整参数 / 导演词 / 权益开关 / 本地保存 / 模板）')}
+            >
+              <Settings size={14} />
+            </button>
+          </div>
         </div>
+
+        {/* Right Full-Height Official Acid-Lime Generate CTA with integrated credit cost */}
+        <button
+          type="button"
+          className="hf-generate-cta"
+          disabled={!canSubmit}
+          onClick={() => {
+            if (!canSubmit) return;
+            onGenerate();
+          }}
+          title={
+            motionMissingMedia
+              ? needsMotionImage
+                ? '请先添加主体参考图与驱动视频'
+                : '请先添加驱动视频'
+              : tab === 'threeD'
+                ? '提交 3D 资产生成任务'
+                : pricingReason
+                  ? pricingReason
+                  : quoteEntry?.costText
+                    ? `预计消耗：${quoteEntry.costText}（右键可重估）`
+                    : '直接提交生成任务'
+          }
+          onContextMenu={(e) => {
+            if (tab !== 'threeD') {
+              e.preventDefault();
+              onEstimate(true);
+            }
+          }}
+        >
+          <span className="hf-cta-title">
+            {submitting ? <Loader2 size={15} className="spin" /> : null}
+            <span>{submitting ? '生成中' : t('生成')}</span>
+          </span>
+          {tab !== 'threeD' && (
+            <span className="hf-cta-cost tabular">
+              {estimating ? <Loader2 size={10} className="spin" /> : <Sparkles size={11} />}
+              <span>{costDisplay}</span>
+            </span>
+          )}
+        </button>
       </div>
     </div>
   );

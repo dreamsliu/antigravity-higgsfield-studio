@@ -5,6 +5,7 @@ import {
   Download,
   ExternalLink,
   FolderOpen,
+  Heart,
   ImagePlus,
   MoreHorizontal,
   Pause,
@@ -12,10 +13,15 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { GalleryItem } from '../types';
+import { useI18n } from '../i18n';
 
 interface AudioTrackListProps {
   items: GalleryItem[];
+  favoriteIds?: string[];
+  mediaBaseUrl?: string;
+  mediaToken?: string;
   downloadingIds: Record<string, boolean>;
+  onToggleFavorite?: (id: string) => void;
   onReuseItem: (item: GalleryItem) => void;
   onAddAsReference: (item: GalleryItem) => void;
   onDownloadMedia: (item: GalleryItem) => Promise<void>;
@@ -24,32 +30,29 @@ interface AudioTrackListProps {
   onDeleteItem: (id: string) => void;
 }
 
-const MONTH_NAMES = ['一月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'];
-
-const MODEL_LABELS: Record<string, string> = {
-  seed_audio: 'Seed Audio 1.0',
-  seed_audio_1_5: 'Seed Audio 1.5',
-  qwen_audio_tts: 'Qwen Audio 3.0 TTS',
-  elevenlabs_v4: 'ElevenLabs v4',
-  elevenlabs_v4_turbo: 'ElevenLabs v4 Turbo',
-  elevenlabs_music_v2_5: 'ElevenLabs Music v2.5',
-  elevenlabs_music_v2: 'ElevenLabs Music v2',
-  mirelo_text_to_audio: 'Mirelo SFX',
-  text2speech_v2: 'Text to Speech V2',
-};
-
-function formatModelName(id: string): string {
-  if (MODEL_LABELS[id]) return MODEL_LABELS[id];
-  return id
-    .replace(/[_-]+/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
 function formatDateHeading(iso: string): string {
   if (!iso) return '未知日期';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso.slice(0, 10) || '未知日期';
-  return `${MONTH_NAMES[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+}
+function formatModelName(id: string): string {
+  const MODEL_LABELS: Record<string, string> = {
+    seed_audio: 'Seed Audio 1.0',
+    seed_audio_1_5: 'Seed Audio 1.5',
+    qwen_audio_tts: 'Qwen Audio 3.0 TTS',
+    elevenlabs_v4: 'ElevenLabs v4',
+    elevenlabs_v4_turbo: 'ElevenLabs v4 Turbo',
+    elevenlabs_music_v2_5: 'ElevenLabs Music v2.5',
+    elevenlabs_music_v2: 'ElevenLabs Music v2',
+    mirelo_text_to_audio: 'Mirelo SFX',
+    text2speech_v2: 'Text to Speech V2',
+    epidemic_sound: 'Epidemic Sound',
+  };
+  if (MODEL_LABELS[id]) return MODEL_LABELS[id];
+  return id
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function formatClock(seconds: number): string {
@@ -99,7 +102,11 @@ function buildWaveformBars(seedStr: string, count = 84): number[] {
 
 export const AudioTrackList: React.FC<AudioTrackListProps> = ({
   items,
+  favoriteIds = [],
+  mediaBaseUrl,
+  mediaToken,
   downloadingIds,
+  onToggleFavorite,
   onReuseItem,
   onAddAsReference,
   onDownloadMedia,
@@ -107,11 +114,20 @@ export const AudioTrackList: React.FC<AudioTrackListProps> = ({
   onOpenExternal,
   onDeleteItem,
 }) => {
+  const { t: trText } = useI18n();
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [times, setTimes] = useState<Record<string, { current: number; duration: number }>>({});
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [audioFallback, setAudioFallback] = useState<Record<string, boolean>>({});
+
+  const resolveAudioSrc = (item: GalleryItem) => {
+    if (mediaBaseUrl && mediaToken && item.localPath && !audioFallback[item.id]) {
+      return `${mediaBaseUrl}/media?id=${encodeURIComponent(item.id)}&t=${encodeURIComponent(mediaToken)}`;
+    }
+    return item.previewUrl;
+  };
 
   useEffect(() => {
     if (!openMenuId) return;
@@ -199,8 +215,10 @@ export const AudioTrackList: React.FC<AudioTrackListProps> = ({
               const bars = waveMap[item.id] || [];
               const modelName = formatModelName(item.model);
               const subtitle = item.prompt?.trim()
-                ? item.prompt.trim()
-                : `${t.duration > 0 ? formatClock(t.duration) : '--:--'} · ${item.id.slice(0, 8)}`;
+                ? t.duration > 0
+                  ? `${formatClock(t.duration)} · ${item.prompt.trim()}`
+                  : item.prompt.trim()
+                : `${t.duration > 0 ? formatClock(t.duration) : '--:--'} · 音频作品`;
 
               return (
                 <article className={`audio-row ${isPlaying ? 'playing' : ''}`} key={item.id}>
@@ -208,8 +226,13 @@ export const AudioTrackList: React.FC<AudioTrackListProps> = ({
                     ref={(node) => {
                       audioRefs.current[item.id] = node;
                     }}
-                    src={item.previewUrl}
+                    src={resolveAudioSrc(item)}
                     preload="metadata"
+                    onError={() => {
+                      if (mediaBaseUrl && mediaToken && item.localPath && !audioFallback[item.id]) {
+                        setAudioFallback((prev) => ({ ...prev, [item.id]: true }));
+                      }
+                    }}
                     onLoadedMetadata={(e) => {
                       const d = e.currentTarget.duration;
                       if (Number.isFinite(d)) {
@@ -276,13 +299,13 @@ export const AudioTrackList: React.FC<AudioTrackListProps> = ({
                   <div
                     className="audio-wave-wrap"
                     role="slider"
-                    aria-label="播放进度"
+                    aria-label={trText('播放进度')}
                     aria-valuemin={0}
                     aria-valuemax={Math.round(t.duration || 0)}
                     aria-valuenow={Math.round(t.current || 0)}
                     tabIndex={0}
                     onClick={(e) => handleSeek(item.id, e)}
-                    title="点击任意位置跳转播放"
+                    title={trText('点击任意位置跳转播放')}
                   >
                     <div className="audio-wave-bars">
                       {bars.map((amp, idx) => {
@@ -310,12 +333,24 @@ export const AudioTrackList: React.FC<AudioTrackListProps> = ({
                     </span>
 
                     <div className="audio-icon-actions">
+                      {onToggleFavorite && (
+                        <button
+                          type="button"
+                          className={`audio-icon-btn ${favoriteIds.includes(item.id) ? 'favorited' : ''}`}
+                          onClick={() => onToggleFavorite(item.id)}
+                          title={favoriteIds.includes(item.id) ? trText('取消收藏') : trText('收藏音频')}
+                          aria-label={favoriteIds.includes(item.id) ? trText('取消收藏') : trText('收藏音频')}
+                        >
+                          <Heart size={14} fill={favoriteIds.includes(item.id) ? 'currentColor' : 'none'} />
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         className="audio-icon-btn"
                         onClick={() => onReuseItem(item)}
-                        title="复用参数"
-                        aria-label="复用参数"
+                        title={trText('复用参数')}
+                        aria-label={trText('复用参数')}
                       >
                         <Copy size={14} />
                       </button>
@@ -326,8 +361,8 @@ export const AudioTrackList: React.FC<AudioTrackListProps> = ({
                             type="button"
                             className="audio-icon-btn saved"
                             onClick={() => onOpenFolder(item.localPath, true)}
-                            title={`已保存：${item.localPath}（点击打开目录）`}
-                            aria-label="打开已保存文件"
+                            title={trText(`已保存：${item.localPath}（点击打开目录）`)}
+                            aria-label={trText('打开已保存文件')}
                           >
                             <FolderOpen size={14} />
                           </button>
@@ -337,8 +372,8 @@ export const AudioTrackList: React.FC<AudioTrackListProps> = ({
                             className="audio-icon-btn"
                             disabled={Boolean(downloadingIds[item.id])}
                             onClick={() => onDownloadMedia(item)}
-                            title="下载保存到本地"
-                            aria-label="下载保存到本地"
+                            title={trText('下载保存到本地')}
+                            aria-label={trText('下载保存到本地')}
                           >
                             <Download size={14} />
                           </button>
@@ -349,8 +384,8 @@ export const AudioTrackList: React.FC<AudioTrackListProps> = ({
                           type="button"
                           className="audio-icon-btn"
                           onClick={() => setOpenMenuId((cur) => (cur === item.id ? null : item.id))}
-                          title="更多操作"
-                          aria-label="更多操作"
+                          title={trText('更多操作')}
+                          aria-label={trText('更多操作')}
                         >
                           <MoreHorizontal size={15} />
                         </button>
@@ -386,7 +421,7 @@ export const AudioTrackList: React.FC<AudioTrackListProps> = ({
                                 setOpenMenuId(null);
                               }}
                             >
-                              <Trash2 size={13} /> 移除记录
+                              <Trash2 size={13} /> 移除并隐藏
                             </button>
                           </div>
                         )}

@@ -9,7 +9,8 @@ import {
   X,
 } from 'lucide-react';
 import type { AccountInfo, DraftTab, ModelParam, ModelSchema, StudioSettings, TabDraft } from '../types';
-import { DIRECTOR_CHIPS, USE_CASES, paramLabel } from '../catalog-helpers';
+import { DIRECTOR_CHIPS, USE_CASES, formatParamOption, paramLabel } from '../catalog-helpers';
+import { useI18n } from '../i18n';
 
 interface AdvancedDrawerProps {
   open: boolean;
@@ -26,6 +27,9 @@ interface AdvancedDrawerProps {
   onUpdateSettings: (patch: Partial<StudioSettings>) => void;
   onPickSaveDir: () => void;
   onOpenFolder: (path?: string) => void;
+  onCopyText?: (text: string) => Promise<boolean>;
+  hiddenCount?: number;
+  onRestoreHiddenGallery?: () => void;
 }
 
 export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
@@ -43,7 +47,11 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
   onUpdateSettings,
   onPickSaveDir,
   onOpenFolder,
+  onCopyText,
+  hiddenCount = 0,
+  onRestoreHiddenGallery,
 }) => {
+  const { tr, t } = useI18n();
   const [hexDraft, setHexDraft] = useState('#D1FE17');
   const [recipeName, setRecipeName] = useState('');
   const [recipeDesc, setRecipeDesc] = useState('');
@@ -81,8 +89,17 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
   };
 
   const handleCopyJson = async () => {
+    const text = JSON.stringify(payload, null, 2);
+    if (onCopyText) {
+      const ok = await onCopyText(text);
+      if (ok) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1600);
+        return;
+      }
+    }
     try {
-      await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+      await navigator.clipboard.writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     } catch {
@@ -210,7 +227,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
                   className={`seg-pill tabular ${String(current ?? '') === String(opt) ? 'active' : ''}`}
                   onClick={() => onParamChange(p.name, opt)}
                 >
-                  {String(opt)}
+                  {String(opt) === 'default' ? opt : formatParamOption(p.name, opt)}
                 </button>
               ))}
             </div>
@@ -234,7 +251,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
             <option value="">默认 / 不指定</option>
             {p.options.map((opt) => (
               <option key={String(opt)} value={String(opt)}>
-                {String(opt)}
+                {formatParamOption(p.name, opt)}
               </option>
             ))}
           </select>
@@ -306,8 +323,8 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
     <div className="drawer-backdrop" onClick={onClose}>
       <div className="drawer-panel" onClick={(e) => e.stopPropagation()}>
         <div className="drawer-header">
-          <h3>高级设置 · {model.name}</h3>
-          <button type="button" className="icon-btn square" onClick={onClose} aria-label="关闭">
+          <h3>{tr(`高级设置 · ${model.name}`, `Advanced · ${model.name}`)}</h3>
+          <button type="button" className="icon-btn square" onClick={onClose} aria-label={tr('关闭', 'Close')}>
             <X size={16} />
           </button>
         </div>
@@ -315,20 +332,20 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
         <div className="drawer-body">
           {/* Local Save Settings */}
           <section className="drawer-section">
-            <div className="drawer-section-title">本地保存</div>
+            <div className="drawer-section-title">{tr('本地保存', 'Local Save')}</div>
             <button
               type="button"
               className="toggle-row"
               onClick={() => onUpdateSettings({ autoDownloadLocal: !settings.autoDownloadLocal })}
             >
-              <span>生成后自动保存到本地</span>
+              <span>{tr('生成后自动保存到本地', 'Auto-save new outputs locally')}</span>
               <span className={`toggle-track ${settings.autoDownloadLocal ? 'on' : ''}`}>
                 <span className="toggle-thumb" />
               </span>
             </button>
             <div className="field-group">
               <div className="field-label-row">
-                <span>保存文件夹</span>
+                <span>{tr('保存文件夹', 'Save Folder')}</span>
               </div>
               <input
                 className="text-input"
@@ -341,7 +358,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
                     onUpdateSettings({ localSaveDir: trimmed });
                   }
                 }}
-                placeholder="如 D:\Antigravity\Higgsfield"
+                placeholder={tr('如 ~/Higgsfield', 'e.g. ~/Higgsfield')}
               />
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -350,14 +367,14 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
                 className="icon-btn bordered"
                 onClick={onPickSaveDir}
               >
-                <FolderOpen size={12} /> 选择文件夹
+                <FolderOpen size={12} /> {tr('选择文件夹', 'Choose Folder')}
               </button>
               <button
                 type="button"
                 className="icon-btn bordered"
                 onClick={() => onOpenFolder()}
               >
-                打开目录
+                {tr('打开目录', 'Open Folder')}
               </button>
               {dirInput.trim() && dirInput.trim() !== settings.localSaveDir && (
                 <button
@@ -366,24 +383,37 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
                   style={{ height: 30, fontSize: 11.5 }}
                   onClick={() => onUpdateSettings({ localSaveDir: dirInput.trim() })}
                 >
-                  保存路径
+                  {tr('保存路径', 'Save Path')}
                 </button>
               )}
             </div>
             <div className="helper-note">
-              新生成作品会在保留云端官网副本的同时，自动下载原文件到此文件夹；也可在画廊卡片上点「保存」单独下载历史作品。
+              {tr(
+                '新生成作品会在保留云端官网副本的同时，自动下载原文件到此文件夹；也可在画廊卡片上点「保存」单独下载历史作品。',
+                'New outputs keep their cloud copy and auto-download here. You can also click Save on any gallery card.',
+              )}
             </div>
+            {hiddenCount > 0 && onRestoreHiddenGallery && (
+              <button
+                type="button"
+                className="icon-btn bordered"
+                style={{ width: '100%', justifyContent: 'center', marginTop: 4 }}
+                onClick={onRestoreHiddenGallery}
+              >
+                {tr(`恢复已隐藏的 ${hiddenCount} 条画廊记录`, `Restore ${hiddenCount} hidden gallery item(s)`)}
+              </button>
+            )}
           </section>
 
           {/* Complete Model Parameters */}
           <section className="drawer-section">
-            <div className="drawer-section-title">完整模型参数</div>
+            <div className="drawer-section-title">{tr('完整模型参数', 'Model Parameters')}</div>
 
             {tab === 'image' && (
               <>
                 <div className="field-group">
                   <div className="field-label-row">
-                    <span>场景路由 (use_case)</span>
+                    <span>{tr('场景路由', 'Use Case')}</span>
                   </div>
                   <select
                     className="select-input"
@@ -392,14 +422,14 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
                   >
                     {USE_CASES.map((u) => (
                       <option key={u.value} value={u.value}>
-                        {u.label} ({u.value})
+                        {tr(u.label, u.value)}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div className="field-group">
                   <div className="field-label-row">
-                    <span>变体数 (count)</span>
+                    <span>{tr('变体数', 'Variants')}</span>
                     <span className="field-label-val tabular">{draft.count}</span>
                   </div>
                   <div className="pill-grid">
@@ -410,7 +440,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
                         className={`seg-pill tabular ${draft.count === n ? 'active' : ''}`}
                         onClick={() => onDraftChange({ count: n })}
                       >
-                        {n} 张
+                        {tr(`${n} 张`, `${n}`)}
                       </button>
                     ))}
                   </div>
@@ -421,7 +451,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
             {tab === 'video' && (
               <div className="field-group">
                 <div className="field-label-row">
-                  <span>生成条数 (count)</span>
+                  <span>{tr('生成条数', 'Batch Count')}</span>
                   <span className="field-label-val tabular">{draft.count}</span>
                 </div>
                 <div className="pill-grid">
@@ -432,7 +462,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
                       className={`seg-pill tabular ${draft.count === n ? 'active' : ''}`}
                       onClick={() => onDraftChange({ count: n })}
                     >
-                      {n} 条
+                      {tr(`${n} 条`, `${n}`)}
                     </button>
                   ))}
                 </div>
@@ -441,34 +471,38 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
 
             {model.parameters.map(renderParam)}
             {model.parameters.length === 0 && (
-              <div className="helper-note">该模型暂无额外参数。</div>
+              <div className="helper-note">{tr('该模型暂无额外参数。', 'No extra parameters for this model.')}</div>
             )}
           </section>
 
-          {/* Director Console */}
+          {/* Director / Photography Console */}
           {(tab === 'video' || tab === 'image') && (
             <section className="drawer-section">
-              <div className="drawer-section-title">导演控制台</div>
-              <button
-                type="button"
-                className="toggle-row"
-                onClick={() => onDraftChange({ showSafeZone: !draft.showSafeZone })}
-              >
-                <span>9:16 社媒安全区参考线</span>
-                <span className={`toggle-track ${draft.showSafeZone ? 'on' : ''}`}>
-                  <span className="toggle-thumb" />
-                </span>
-              </button>
+              <div className="drawer-section-title">
+                {tab === 'video' ? tr('导演控制台', 'Director Console') : tr('摄影与布光词', 'Camera & Lighting')}
+              </div>
+              {tab === 'video' && (
+                <button
+                  type="button"
+                  className="toggle-row"
+                  onClick={() => onDraftChange({ showSafeZone: !draft.showSafeZone })}
+                >
+                  <span>{tr('9:16 社媒安全区参考线', '9:16 social safe-zone overlay')}</span>
+                  <span className={`toggle-track ${draft.showSafeZone ? 'on' : ''}`}>
+                    <span className="toggle-thumb" />
+                  </span>
+                </button>
+              )}
 
-              {(['camera', 'lens', 'lighting', 'style'] as const).map((group) => {
+              {(tab === 'video' ? (['camera', 'lens', 'lighting', 'style'] as const) : (['lens', 'lighting', 'style'] as const)).map((group) => {
                 const label =
                   group === 'camera'
-                    ? '运镜'
+                    ? tr('运镜', 'Camera')
                     : group === 'lens'
-                      ? '虚拟镜头'
+                      ? tr('虚拟镜头', 'Lens')
                       : group === 'lighting'
-                        ? '布光'
-                        : '胶片影调';
+                        ? tr('布光', 'Lighting')
+                        : tr('胶片影调', 'Film Style');
                 return (
                   <div key={group}>
                     <div className="chip-group-label">{label}</div>
@@ -481,7 +515,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
                           onClick={() => toggleDirectorToken(c.token)}
                           title={c.token}
                         >
-                          {c.label}
+                          {tr(c.label, c.token)}
                         </button>
                       ))}
                     </div>
@@ -495,7 +529,7 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
                   className="icon-btn bordered"
                   onClick={() => onDraftChange({ directorTokens: [] })}
                 >
-                  清空已选导演词
+                  {tr('清空已选导演词', 'Clear selected chips')}
                 </button>
               )}
             </section>
@@ -503,22 +537,22 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
 
           {/* Benefit Toggles */}
           <section className="drawer-section">
-            <div className="drawer-section-title">权益与防误扣</div>
+            <div className="drawer-section-title">{tr('权益与防误扣', 'Benefits & Billing Guard')}</div>
             <button type="button" className="toggle-row" onClick={() => toggleBenefit('useUnlim')}>
-              <span>优先 Unlimited 额度</span>
+              <span>{tr('优先 Unlimited 额度', 'Prefer Unlimited quota')}</span>
               <span className={`toggle-track ${draft.benefits.useUnlim ? 'on' : ''}`}>
                 <span className="toggle-thumb" />
               </span>
             </button>
             <button type="button" className="toggle-row" onClick={() => toggleBenefit('useFreeGens')}>
-              <span>使用免费生成次数</span>
+              <span>{tr('使用免费生成次数', 'Use free generations')}</span>
               <span className={`toggle-track ${draft.benefits.useFreeGens ? 'on' : ''}`}>
                 <span className="toggle-thumb" />
               </span>
             </button>
             {tab === 'video' && (
               <button type="button" className="toggle-row" onClick={() => toggleBenefit('useFreeUpscale')}>
-                <span>免费 1080p 放大</span>
+                <span>{tr('免费 1080p 放大', 'Free 1080p upscale')}</span>
                 <span className={`toggle-track ${draft.benefits.useFreeUpscale ? 'on' : ''}`}>
                   <span className="toggle-thumb" />
                 </span>
@@ -528,26 +562,29 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
               {!account.unlimAvailable && <ShieldAlert size={13} color="var(--warning)" style={{ flexShrink: 0, marginTop: 1 }} />}
               <span>
                 {account.unlimAvailable
-                  ? '当前 MCP 账号检测到可用 Unlimited 额度。'
-                  : '当前 MCP 账号暂未检测到 Unlimited / 免费额度；开启权益后若无资格官方会直接拒绝，不会误扣积分。'}
+                  ? tr('当前 MCP 账号检测到可用 Unlimited 额度。', 'Unlimited quota detected on your official MCP account.')
+                  : tr(
+                      '当前 MCP 账号暂未检测到 Unlimited / 免费额度；开启权益后若无资格官方会直接拒绝，不会误扣积分。',
+                      'No Unlimited / free quota detected. If enabled without eligibility, the call fails safely without charging credits.',
+                    )}
               </span>
             </div>
           </section>
 
           {/* Save Recipe & JSON */}
           <section className="drawer-section">
-            <div className="drawer-section-title">模板与调试</div>
+            <div className="drawer-section-title">{tr('模板与调试', 'Templates & Debug')}</div>
             <input
               className="text-input"
               value={recipeName}
               onChange={(e) => setRecipeName(e.target.value)}
-              placeholder="输入模板名称（如：爆款美食 4K）"
+              placeholder={tr('输入模板名称（如：爆款美食 4K）', 'Template name (e.g. Product Hero 4K)')}
             />
             <input
               className="text-input"
               value={recipeDesc}
               onChange={(e) => setRecipeDesc(e.target.value)}
-              placeholder="备注说明（可选）"
+              placeholder={tr('备注说明（可选）', 'Notes (optional)')}
             />
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <button
@@ -561,14 +598,14 @@ export const AdvancedDrawer: React.FC<AdvancedDrawerProps> = ({
                   setRecipeDesc('');
                 }}
               >
-                <BookmarkPlus size={12} /> 存为模板
+                <BookmarkPlus size={12} /> {tr('存为模板', 'Save Template')}
               </button>
               <button type="button" className="icon-btn bordered" onClick={() => setShowJson((v) => !v)}>
-                {showJson ? '隐藏 JSON' : '查看 JSON'}
+                {showJson ? tr('隐藏 JSON', 'Hide JSON') : tr('查看 JSON', 'View JSON')}
               </button>
               <button type="button" className="icon-btn bordered" onClick={handleCopyJson}>
                 {copied ? <Check size={12} /> : <Copy size={12} />}
-                {copied ? '已复制' : '复制'}
+                {copied ? t('已复制') : t('复制')}
               </button>
             </div>
             {showJson && (

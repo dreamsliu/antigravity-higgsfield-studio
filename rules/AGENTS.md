@@ -20,9 +20,10 @@ Always read the `action` field in the JSON payload:
    - Call `higgsfield_mcp`:
      - `balance` (get `credits` and `plan`)
      - `models_explore` with `action: "list"` for `type: "image"`, `type: "video"`, `type: "audio"`, and `type: "3d"` (plus `search` `"cinema studio"` and `"replace object"` for `video` to capture Cinema Studio and Motion/Replace models)
+     - `show_generations` with `size: 16` (to hydrate recent cloud history without auto-downloading).
    - Extract `unlim.available` and `free_gens` from `models_explore` output.
    - Normalize each returned model into `{ id, name, provider, outputType, description, aspectRatios, parameters, mediaRoles, tags, supportsUnlim, supportsFreeGens, purpose }` and route `hf_mult_motion_control*`, `hf_mult_replace_object*`, `videoshop_genjutsu`, and `cameo` into `motion`.
-   - Call `higgsfield-studio_studio` → `sync_studio_state` with `account`, `catalogUpdates`, and a concise `statusBanner` (do NOT pull cloud history into the gallery — keep the gallery strictly for items created inside Antigravity).
+   - Call `higgsfield-studio_studio` → `sync_studio_state` with `account`, `catalogUpdates`, `galleryItems` (`downloadNew: false`), and a concise `statusBanner`.
    - Call `higgsfield-studio_studio` → `open_studio` (no extra args) so the open Studio pane refreshes live.
 
 2. **`sync_models`**
@@ -62,7 +63,14 @@ Always read the `action` field in the JSON payload:
      - `soul_train_wizard`
      - `show_plans_and_credits`
      - `show_characters` (pass `action: "list"` by default)
+     - `show_generations` (pass `size` if present)
    - Push a short confirmation to `statusBanner` via `sync_studio_state`. Do NOT overwrite an already-opened official workbench widget unnecessarily.
+
+6. **Extended Direct Audio / Preset Tools**
+   - `voice_change`: resolve `local:<path>` video if needed, call `higgsfield_mcp -> voice_change({ params: { video_id, voice_id, voice_type } })`, wait via `jobs_wait`, and sync results + balance.
+   - `execute_preset`: resolve any `local:` inputs, call `higgsfield_mcp -> execute_preset({ source, preset_id, inputs })`, wait via `jobs_wait`, and sync results + balance.
+   - `list_voices`: call `higgsfield_mcp -> list_voices` for preset & cloned voice IDs.
+   - `search_sound_effects` / `preview_sound_effect` / `download_sound_effect`: Epidemic Sound SFX search, temporary MP3 preview, and signed download.
 
 ## Hygiene Rules
 - Never fabricate model IDs, credit quotes, or `media_id` values.
