@@ -37,6 +37,7 @@ import {
   buildPricingKey,
   buildRequestPayload,
   displayModelName,
+  formatCreditNumber,
   formatTimeAgo,
   hashParams,
   resolveModel,
@@ -82,6 +83,7 @@ export const App: React.FC = () => {
   const [unquotableMap, setUnquotableMap] = useState<Record<string, { label: string; reason: string }>>({});
   const [submitting, setSubmitting] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [prewarmingQuotes, setPrewarmingQuotes] = useState(false);
 
   const languageMode: LanguageMode = state?.ui?.language || 'auto';
   const lang = resolveLang(languageMode);
@@ -241,9 +243,10 @@ export const App: React.FC = () => {
         applyTheme(themeModeRef.current);
 
         const res = await mcpApp.callServerTool({ name: 'app_get_state', arguments: {} });
-        const sc = res?.structuredContent as unknown as StudioState | undefined;
+        const sc = res?.structuredContent as unknown as (StudioState & { prewarmingQuotes?: boolean }) | undefined;
         if (!disposed && sc && sc.catalog && sc.ui) {
           initialStateHydrated = true;
+          setPrewarmingQuotes(Boolean(sc.prewarmingQuotes));
           for (const j of sc.activeJobs || []) {
             if (j.status === 'completed' || j.status === 'failed' || j.status === 'cancelled') {
               seenFinishedJobsRef.current.add(j.jobId);
@@ -309,6 +312,28 @@ export const App: React.FC = () => {
     }, intervalMs);
     return () => window.clearInterval(timer);
   }, [hasRunningJobs, hasCountdownJob, hydrateState]);
+
+  // Lightly sync quoteCache while backend parallel batch quote prewarm is running
+  useEffect(() => {
+    if (!prewarmingQuotes || hasRunningJobs) return;
+    let ticks = 0;
+    const timer = window.setInterval(() => {
+      ticks++;
+      if (ticks > 8) {
+        setPrewarmingQuotes(false);
+        return;
+      }
+      appRef.current
+        ?.callServerTool({ name: 'app_get_state', arguments: {} })
+        .then((res) => {
+          const sc = res?.structuredContent as unknown as (StudioState & { prewarmingQuotes?: boolean }) | undefined;
+          if (sc) hydrateState(sc, true);
+          if (!sc?.prewarmingQuotes) setPrewarmingQuotes(false);
+        })
+        .catch(() => {});
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [prewarmingQuotes, hasRunningJobs, hydrateState]);
 
   // Single-media exclusive playback: starting any <video> or <audio> pauses all others
   useEffect(() => {
@@ -414,7 +439,32 @@ export const App: React.FC = () => {
     () => (currentDraft && selectedModel ? buildPricingKey(activeDraftTab, selectedModel, currentDraft) : ''),
     [activeDraftTab, selectedModel, currentDraft],
   );
-  const currentQuoteEntry: QuoteCacheEntry | null = priceKey ? state?.quoteCache?.[priceKey] || null : null;
+  const priceKeyRef = useRef('');
+  priceKeyRef.current = priceKey;
+  const inFlightEstimateRef = useRef<Set<string>>(new Set());
+  const currentQuoteEntry: QuoteCacheEntry | null = useMemo(() => {
+    if (!priceKey) return null;
+    const exact = state?.quoteCache?.[priceKey];
+    if (exact) return exact;
+    if (currentDraft && selectedModel && (activeDraftTab === 'image' || activeDraftTab === 'video')) {
+      const targetCount = Math.max(1, Number(currentDraft.count || 1));
+      const candidates = [1, 2, 3, 4].filter((c) => c !== targetCount);
+      for (const c of candidates) {
+        const altKey = buildPricingKey(activeDraftTab, selectedModel, { ...currentDraft, count: c });
+        const altEntry = state?.quoteCache?.[altKey];
+        if (altEntry && typeof altEntry.numericCost === 'number' && Number.isFinite(altEntry.numericCost)) {
+          const scaledNum = Number(((altEntry.numericCost / c) * targetCount).toFixed(4));
+          return {
+            ...altEntry,
+            numericCost: scaledNum,
+            costText: `${formatCreditNumber(scaledNum)} 积分`,
+            quoteRef: '', // never reuse a quote_ref from a different quantity
+          };
+        }
+      }
+    }
+    return null;
+  }, [priceKey, currentDraft, selectedModel, activeDraftTab, state?.quoteCache]);
   const requiresVideoForPricing = useMemo(() => {
     if (!currentDraft || !selectedModel) return false;
     const hasConfirmedVideo = currentDraft.medias.some(
@@ -449,11 +499,16 @@ export const App: React.FC = () => {
       if (!currentDraft || !selectedModel || activeDraftTab === 'threeD') return;
       if (!force && state?.quoteCache?.[priceKey]) return;
       const keySnap = priceKey;
+      if (!force && inFlightEstimateRef.current.has(keySnap)) return;
       const estParams = buildEstimateParams(activeDraftTab, selectedModel, currentDraft);
       const reqHash = hashParams(activeDraftTab, requestPayload);
+      inFlightEstimateRef.current.add(keySnap);
       setEstimatingKey(keySnap);
+      let timeoutHandle: number | undefined;
       try {
-        const res = await appRef.current?.callServerTool({
+        const app = appRef.current;
+        if (!app) return;
+        const callPromise = app.callServerTool({
           name: 'app_estimate_cost',
           arguments: {
             outputType: activeDraftTab,
@@ -465,14 +520,32 @@ export const App: React.FC = () => {
             allowLocalUpload: false,
           },
         });
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutHandle = window.setTimeout(
+            () => reject(new Error(tr('估价请求超时，请右键重试', 'Cost estimate timed out; right-click to retry'))),
+            48_000,
+          );
+        });
+        const res = await Promise.race([callPromise, timeoutPromise]);
         const sc = res?.structuredContent as {
           ok?: boolean;
+          skipped?: boolean;
           unquotable?: boolean;
           costText?: string;
           reason?: string;
           entry?: QuoteCacheEntry;
           priceKey?: string;
         } | undefined;
+        if (sc?.skipped) {
+          if (priceKeyRef.current === keySnap && !force) {
+            window.setTimeout(() => {
+              if (priceKeyRef.current === keySnap) {
+                runEstimateRef.current(false, 'low');
+              }
+            }, 350);
+          }
+          return;
+        }
         if (sc?.ok && sc.unquotable) {
           setUnquotableMap((prev) => ({
             ...prev,
@@ -499,6 +572,8 @@ export const App: React.FC = () => {
           showToast('warning', `估价暂不可用：${String(err)}`);
         }
       } finally {
+        if (timeoutHandle !== undefined) window.clearTimeout(timeoutHandle);
+        inFlightEstimateRef.current.delete(keySnap);
         setEstimatingKey((cur) => (cur === keySnap ? null : cur));
       }
     },
@@ -508,7 +583,7 @@ export const App: React.FC = () => {
   const runEstimateRef = useRef(runEstimate);
   runEstimateRef.current = runEstimate;
   const hasState = Boolean(state);
-  const hasCachedQuote = Boolean(priceKey && state?.quoteCache?.[priceKey]);
+  const hasCachedQuote = Boolean(currentQuoteEntry);
   const hasUnquotable = Boolean(priceKey && unquotableMap[priceKey]);
 
   // Automatic debounced silent cost estimation whenever model/params/ratio/count change
@@ -522,7 +597,7 @@ export const App: React.FC = () => {
     if (quoteTimerRef.current) window.clearTimeout(quoteTimerRef.current);
     quoteTimerRef.current = window.setTimeout(() => {
       runEstimateRef.current(false, 'low');
-    }, 180);
+    }, 350);
     return () => {
       if (quoteTimerRef.current) window.clearTimeout(quoteTimerRef.current);
     };

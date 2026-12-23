@@ -7,7 +7,7 @@ import { StringDecoder } from 'node:string_decoder';
 
 const BRIDGE_MODEL = (process.env.HIGGSFIELD_STUDIO_BRIDGE_MODEL || '').trim();
 const MAX_TURNS_BEFORE_RECYCLE = 24;
-const IDLE_SHUTDOWN_MS = 10 * 60 * 1000;
+const IDLE_SHUTDOWN_MS = 30 * 60 * 1000;
 
 export const ALLOWED_MEDIA_EXTS = new Set([
   '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg',
@@ -473,8 +473,9 @@ export function findAllToolOutputs(toolCalls, namePattern) {
 }
 
 export class AgyBridge {
-  constructor() {
+  constructor({ maxTurns = MAX_TURNS_BEFORE_RECYCLE } = {}) {
     this.agyBin = resolveAgyBinary();
+    this.maxTurns = maxTurns;
     this.proc = null;
     this.ready = false;
     this.turns = 0;
@@ -485,6 +486,7 @@ export class AgyBridge {
     this.uploadCache = new Map();
     this.shuttingDown = false;
     this.startingPromise = null;
+    this.prewarming = false;
 
     const cleanup = () => this.shutdown();
     process.once('exit', cleanup);
@@ -508,8 +510,13 @@ export class AgyBridge {
   }
 
   prewarm() {
-    if (this.shuttingDown || this.proc) return;
-    this._ensureProcess().catch(() => {});
+    if (this.shuttingDown || this.ready || this.proc || this.prewarming) return;
+    this.prewarming = true;
+    this.enqueue('Reply with only OK.', { priority: 'low', timeoutMs: 45_000 })
+      .catch(() => {})
+      .finally(() => {
+        this.prewarming = false;
+      });
   }
 
   shutdown() {
@@ -609,6 +616,7 @@ export class AgyBridge {
           'low',
         ];
         agyArgs.push(
+          '--disable-slash-commands',
           '--settings',
           ALLOWED_SETTINGS,
           '--input-format',
@@ -622,6 +630,10 @@ export class AgyBridge {
           {
             stdio: ['pipe', 'pipe', 'pipe'],
             windowsHide: true,
+            env: {
+              ...process.env,
+              HIGGSFIELD_STUDIO_BRIDGE_CHILD: '1',
+            },
           },
         );
       } catch (err) {
@@ -782,7 +794,7 @@ export class AgyBridge {
   }
 
   _afterTurn() {
-    if (this.turns >= MAX_TURNS_BEFORE_RECYCLE && !this.active) {
+    if (this.turns >= this.maxTurns && !this.active) {
       this._killProc(null);
     }
     this._drainQueue();

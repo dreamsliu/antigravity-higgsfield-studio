@@ -46,9 +46,214 @@ function parseArgs(argv) {
 const { dataDir } = parseArgs(process.argv.slice(2));
 const store = new StudioStateStore(dataDir);
 const genBridge = new AgyBridge();
-const fastBridge = new AgyBridge();
+const fastBridge = new AgyBridge({ maxTurns: 8 });
 let mediaServer = null;
+let prewarmingQuotes = false;
 const jobControllers = new Map();
+
+const PRICING_KEY_PARAMS = [
+  'resolution',
+  'quality',
+  'output_format',
+  'duration',
+  'mode',
+  'generate_audio',
+  'bitrate_mode',
+  'draft',
+  'model_type',
+  'tier',
+];
+
+function fmtCreditNum(num) {
+  if (typeof num !== 'number' || !Number.isFinite(num)) return '';
+  if (num === 0) return '0';
+  if (Math.abs(num - Math.round(num)) < 0.001) return String(Math.round(num));
+  return String(Number(num.toFixed(2)));
+}
+
+function buildServerPricingKey(tab, modelId, params = {}, count = 1) {
+  const p = params || {};
+  const parts = {
+    tab,
+    model: String(modelId || 'auto'),
+    count: tab === 'image' || tab === 'video' ? Number(count || 1) : Number(p.batch_size || 1),
+  };
+  for (const key of PRICING_KEY_PARAMS) {
+    if (p[key] !== undefined && p[key] !== null && p[key] !== '') {
+      parts[key] = p[key];
+    }
+  }
+  if (tab === 'audio') {
+    parts.lenBucket = 0;
+  }
+  return JSON.stringify(parts);
+}
+
+function getModelDefaultParams(model) {
+  const defaults = {};
+  for (const p of model?.parameters || []) {
+    if (p && p.name && p.default !== undefined) {
+      defaults[p.name] = p.default;
+    }
+  }
+  return defaults;
+}
+
+async function prewarmCatalogQuotes() {
+  if (prewarmingQuotes || process.env.HIGGSFIELD_STUDIO_BRIDGE_CHILD === '1') return;
+  prewarmingQuotes = true;
+  try {
+    const state = await store.load();
+    const existing = state.quoteCache || {};
+    const jobs = [];
+    const seenKeys = new Set(Object.keys(existing));
+
+    const pushJob = (tab, toolName, modelId, params) => {
+      const priceKey = buildServerPricingKey(tab, modelId, params, 1);
+      if (seenKeys.has(priceKey)) return;
+      seenKeys.add(priceKey);
+      jobs.push({ tab, toolName, modelId, params, priceKey });
+    };
+
+    // 1. Image models (defaults + resolution variants)
+    for (const m of state.catalog?.image || []) {
+      if (!m?.id) continue;
+      const defaults = getModelDefaultParams(m);
+      const base = {
+        model: m.id,
+        prompt: 'A cinematic minimalist studio scene',
+        use_case: 'film_story',
+        ...(m.aspectRatios?.[0] ? { aspect_ratio: m.aspectRatios[0] } : {}),
+        ...defaults,
+      };
+      pushJob('image', 'estimate_image_cost', m.id, base);
+      const resParam = (m.parameters || []).find((p) => p.name === 'resolution' && Array.isArray(p.options));
+      if (resParam) {
+        for (const opt of resParam.options) {
+          pushJob('image', 'estimate_image_cost', m.id, { ...base, resolution: opt });
+        }
+      }
+    }
+
+    // 2. Video models (defaults, excluding edit/extension models requiring source video)
+    for (const m of state.catalog?.video || []) {
+      if (!m?.id) continue;
+      const defaults = getModelDefaultParams(m);
+      if (
+        m.id.includes('edit') ||
+        defaults.mode === 'video_edit' ||
+        defaults.mode === 'video_extension'
+      ) {
+        continue;
+      }
+      const base = {
+        model: m.id,
+        prompt: 'A cinematic minimalist studio scene',
+        ...(m.aspectRatios?.[0] ? { aspect_ratio: m.aspectRatios[0] } : {}),
+        ...defaults,
+      };
+      pushJob('video', 'estimate_video_cost', m.id, base);
+    }
+
+    // 3. Audio models (defaults, excluding dubbing/translation/separation requiring input media)
+    for (const m of state.catalog?.audio || []) {
+      if (!m?.id) continue;
+      const defaults = getModelDefaultParams(m);
+      if (
+        m.id.includes('dubbing') ||
+        defaults.mode === 'video_translation' ||
+        defaults.mode === 'stem_separation'
+      ) {
+        continue;
+      }
+      const base = {
+        model: m.id,
+        prompt: 'Hello, this is a preview voice line.',
+        ...defaults,
+      };
+      pushJob('audio', 'estimate_audio_cost', m.id, base);
+    }
+
+    if (jobs.length === 0) {
+      fastBridge.prewarm();
+      return;
+    }
+
+    // Group by toolName and run batches of 6 in parallel within a single turn
+    const byTool = new Map();
+    for (const j of jobs) {
+      if (!byTool.has(j.toolName)) byTool.set(j.toolName, []);
+      byTool.get(j.toolName).push(j);
+    }
+
+    for (const [toolName, toolJobs] of byTool.entries()) {
+      for (let i = 0; i < toolJobs.length; i += 6) {
+        const chunk = toolJobs.slice(i, i + 6);
+        const prompt = [
+          `In ONE single turn, call higgsfield_mcp tool "${toolName}" in PARALLEL for ALL items below (one tool call per item, context: "Batch price prewarm"):`,
+          ...chunk.map((item, idx) => `${idx + 1}. params: ${JSON.stringify(item.params)}`),
+          'After all tool calls finish, reply ONLY with "DONE".',
+        ].join('\n');
+
+        let res;
+        try {
+          res = await fastBridge.enqueue(prompt, { priority: 'low', timeoutMs: 55_000 });
+        } catch {
+          continue;
+        }
+        if (res.status !== 'SUCCESS' || !Array.isArray(res.toolCalls) || res.toolCalls.length === 0) {
+          continue;
+        }
+        const matchedToolCalls = res.toolCalls.filter((t) => t.name && t.name.includes(toolName) && !t.error);
+        const usedIndices = new Set();
+        const entriesToSave = {};
+
+        for (let tcIdx = 0; tcIdx < matchedToolCalls.length; tcIdx++) {
+          const tc = matchedToolCalls[tcIdx];
+          const argObj =
+            tc.parameters?.params && typeof tc.parameters.params === 'object'
+              ? tc.parameters.params
+              : tc.parameters || {};
+          let targetIdx = chunk.findIndex((item, cIdx) => {
+            if (usedIndices.has(cIdx)) return false;
+            if (String(argObj.model || '') !== item.modelId) return false;
+            for (const k of ['resolution', 'quality', 'duration', 'mode', 'model_type']) {
+              if (item.params[k] !== undefined && argObj[k] !== undefined && String(argObj[k]) !== String(item.params[k])) {
+                return false;
+              }
+            }
+            return true;
+          });
+          if (targetIdx < 0 && matchedToolCalls.length === chunk.length && !usedIndices.has(tcIdx)) {
+            targetIdx = tcIdx;
+          }
+          if (targetIdx < 0) continue;
+          usedIndices.add(targetIdx);
+          const item = chunk[targetIdx];
+          const raw = typeof tc.output === 'string' ? tc.output : JSON.stringify(tc.output || '');
+          const parsed = parseNumericCredit(raw);
+          if (parsed.numericCost !== null) {
+            entriesToSave[item.priceKey] = {
+              costText: parsed.costText,
+              numericCost: parsed.numericCost,
+              quoteRef: parsed.quoteRef || '',
+              model: item.modelId,
+              rawText: String(raw).slice(0, 800),
+            };
+          }
+        }
+
+        if (Object.keys(entriesToSave).length > 0) {
+          await store.setQuoteCacheEntries(entriesToSave);
+        }
+      }
+    }
+  } catch (err) {
+    console.error('[higgsfield-studio] quote prewarm error:', err);
+  } finally {
+    prewarmingQuotes = false;
+  }
+}
 
 function withMediaInfo(stateObj) {
   return {
@@ -568,11 +773,14 @@ server.registerTool(
   },
   async () => {
     const state = await store.load();
-    fastBridge.prewarm();
+    if (process.env.HIGGSFIELD_STUDIO_BRIDGE_CHILD !== '1') {
+      fastBridge.prewarm();
+    }
     return {
       content: [{ type: 'text', text: 'ok' }],
       structuredContent: {
         ...withMediaInfo(state),
+        prewarmingQuotes,
         bridgeStatus: { fast: fastBridge.getStatus(), gen: genBridge.getStatus() },
       },
     };
@@ -1110,13 +1318,11 @@ server.registerTool(
     }
 
     const prompt = [
-      `Call the higgsfield_mcp tool "${toolName}" ONCE with:`,
-      `context: "Estimate credit cost in Higgsfield Studio UI"`,
-      `params: ${JSON.stringify(resolvedParams)}`,
-      `Return ONLY the exact raw output text from that tool. Do not call any other tool or add commentary.`,
+      `Call higgsfield_mcp tool "${toolName}" ONCE with context: "Estimate credit cost" and params: ${JSON.stringify(resolvedParams)}.`,
+      `After calling the tool, reply ONLY with "OK".`,
     ].join('\n');
 
-    const res = await fastBridge.enqueue(prompt, { priority, timeoutMs: 75_000 });
+    const res = await fastBridge.enqueue(prompt, { priority, timeoutMs: 42_000 });
     if (res.status === 'SKIPPED') {
       return {
         content: [{ type: 'text', text: 'skipped' }],
@@ -1148,13 +1354,35 @@ server.registerTool(
     const modelId = String(resolvedParams.model || 'auto');
 
     if (parsed.numericCost !== null && priceKey) {
-      await store.setQuoteCacheEntry(priceKey, {
-        costText: parsed.costText,
-        numericCost: parsed.numericCost,
-        quoteRef: parsed.quoteRef,
-        model: modelId,
-        rawText: String(raw).slice(0, 800),
-      });
+      const batchSave = {
+        [priceKey]: {
+          costText: parsed.costText,
+          numericCost: parsed.numericCost,
+          quoteRef: parsed.quoteRef,
+          model: modelId,
+          rawText: String(raw).slice(0, 800),
+        },
+      };
+      if (outputType === 'image' || outputType === 'video') {
+        try {
+          const parsedKey = JSON.parse(priceKey);
+          const cnt = Number(parsedKey?.count || 1);
+          if (Number.isFinite(cnt) && cnt > 1) {
+            const unitKey = JSON.stringify({ ...parsedKey, count: 1 });
+            if (!state.quoteCache?.[unitKey]) {
+              const unitCost = Number((parsed.numericCost / cnt).toFixed(4));
+              batchSave[unitKey] = {
+                costText: `${fmtCreditNum(unitCost)} 积分`,
+                numericCost: unitCost,
+                quoteRef: '',
+                model: modelId,
+                rawText: String(raw).slice(0, 800),
+              };
+            }
+          }
+        } catch {}
+      }
+      await store.setQuoteCacheEntries(batchSave);
     }
     if (parsed.numericCost !== null) {
       await store.syncState({
@@ -2088,22 +2316,28 @@ server.registerTool(
 
 async function main() {
   await store.load();
-  try {
-    mediaServer = await startMediaServer({ store, dataDir });
-    if (mediaServer?.baseUrl && !RESOURCE_META.ui.csp.resourceDomains.includes(mediaServer.baseUrl)) {
-      RESOURCE_META.ui.csp.resourceDomains.push(mediaServer.baseUrl);
+  const isBridgeChild = process.env.HIGGSFIELD_STUDIO_BRIDGE_CHILD === '1';
+  if (!isBridgeChild) {
+    try {
+      mediaServer = await startMediaServer({ store, dataDir });
+      if (mediaServer?.baseUrl && !RESOURCE_META.ui.csp.resourceDomains.includes(mediaServer.baseUrl)) {
+        RESOURCE_META.ui.csp.resourceDomains.push(mediaServer.baseUrl);
+      }
+      const closeMedia = () => {
+        try { mediaServer?.close(); } catch {}
+      };
+      process.once('exit', closeMedia);
+      process.once('SIGINT', closeMedia);
+      process.once('SIGTERM', closeMedia);
+      if (process.stdin && typeof process.stdin.on === 'function') {
+        process.stdin.on('end', closeMedia);
+      }
+    } catch (err) {
+      console.error('[higgsfield-studio] media server start failed:', err);
     }
-    const closeMedia = () => {
-      try { mediaServer?.close(); } catch {}
-    };
-    process.once('exit', closeMedia);
-    process.once('SIGINT', closeMedia);
-    process.once('SIGTERM', closeMedia);
-    if (process.stdin && typeof process.stdin.on === 'function') {
-      process.stdin.on('end', closeMedia);
-    }
-  } catch (err) {
-    console.error('[higgsfield-studio] media server start failed:', err);
+    setTimeout(() => {
+      prewarmCatalogQuotes().catch(() => {});
+    }, 1500).unref?.();
   }
   const transport = new StdioServerTransport();
   await server.connect(transport);

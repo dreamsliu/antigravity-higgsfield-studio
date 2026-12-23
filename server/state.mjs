@@ -9,7 +9,7 @@ import {
 
 const MAX_GALLERY_ITEMS = 60;
 const MAX_RECIPES = 80;
-const MAX_QUOTE_CACHE = 100;
+const MAX_QUOTE_CACHE = 250;
 const MAX_ACTIVE_JOBS = 10;
 const MAX_HIDDEN_IDS = 500;
 
@@ -380,18 +380,30 @@ export class StudioStateStore {
   }
 
   async setQuoteCacheEntry(key, entry) {
+    return this.setQuoteCacheEntries({ [key]: entry });
+  }
+
+  async setQuoteCacheEntries(mapObj) {
+    if (!mapObj || typeof mapObj !== 'object') return this.load();
     await this.load();
     if (!this.state.quoteCache || typeof this.state.quoteCache !== 'object') {
       this.state.quoteCache = {};
     }
-    this.state.quoteCache[key] = {
-      costText: entry.costText || '',
-      numericCost: typeof entry.numericCost === 'number' && Number.isFinite(entry.numericCost) ? entry.numericCost : null,
-      quoteRef: entry.quoteRef || '',
-      model: entry.model || '',
-      rawText: entry.rawText || '',
-      updatedAt: nowIso(),
-    };
+    const ts = nowIso();
+    let changed = false;
+    for (const [key, entry] of Object.entries(mapObj)) {
+      if (!key || !entry || typeof entry !== 'object') continue;
+      this.state.quoteCache[key] = {
+        costText: entry.costText || '',
+        numericCost: typeof entry.numericCost === 'number' && Number.isFinite(entry.numericCost) ? entry.numericCost : null,
+        quoteRef: entry.quoteRef || '',
+        model: entry.model || '',
+        rawText: entry.rawText || '',
+        updatedAt: ts,
+      };
+      changed = true;
+    }
+    if (!changed) return this.state;
     const entries = Object.entries(this.state.quoteCache);
     if (entries.length > MAX_QUOTE_CACHE) {
       entries.sort((a, b) => String(b[1]?.updatedAt || '').localeCompare(String(a[1]?.updatedAt || '')));

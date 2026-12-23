@@ -24,7 +24,7 @@ Built for **designers, fine-tuning, and single high-craft creations** rather tha
 ## Core Features
 
 ### 1. Multi-Modal Image Studio & Billing Guard
-Dynamically syncs the latest models and parameter schemas (no hardcoded model list). Changing models or parameters triggers **instant cost quoting**. Opt-in `Unlimited` / `Free Gens` flags **never silently fall back to paid credits**, and queued jobs can be **cancelled for 0 credits before cloud submission**.
+Dynamically syncs the latest models and parameter schemas (no hardcoded model list). Default model quotes are **prewarmed in parallel batches in the background and cached persistently**, so switching models or batch counts shows **instant cost quoting** (with live fallback quoting for non-cached combinations). Opt-in `Unlimited` / `Free Gens` flags **never silently fall back to paid credits**, and queued jobs can be **cancelled for 0 credits before cloud submission**.
 
 ![Image Studio](./docs/screenshots/01-image-studio.png)
 
@@ -42,6 +42,7 @@ Multilingual TTS (`Seed Audio 1.5`, `Qwen 3.0`, `ElevenLabs v4`, `Music v2.5`), 
 - **Adaptive Theme**: Automatically follows your **Antigravity host & OS light/dark theme**, with manual Dark / Light override.
 - **Bilingual (`EN / 中文`)**: Auto-detects system language and switches in one click using official Higgsfield terminology.
 - **Native Windows & macOS**: Native file/folder pickers (3-step silent reference upload), auto proxy detection, cloud + local dual saving (`~/Higgsfield`), lightbox viewer, and OS player launch.
+- **Safe Local Gallery Deletion & Unhide**: Deleting an item in the plugin gallery only hides it locally and **never deletes or affects your official Higgsfield web gallery history**. Manually clicking **Sync** keeps deleted items hidden by default; to bring them back anytime, open **Advanced Settings (`⚙` in the dock / `Advanced Settings >` in Audio Studio) → Local Save** and click **`Restore N hidden gallery item(s)`**.
 
 ![Adaptive Light Theme & English UI](./docs/screenshots/04-adaptive-light-en.png)
 
